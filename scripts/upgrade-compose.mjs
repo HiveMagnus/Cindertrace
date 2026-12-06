@@ -26,7 +26,7 @@ const probe = readFileSync(
 const appServices = ["api", "gateway", "collector", "migrate"];
 // Opt-in services on the application image, started again after an upgrade only if they ran.
 const optionalServices = ["collector", "backup"];
-const releaseUi = /^ghcr\.io\/cheftaco\/hivexui(?::[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$/;
+const releaseUi = /^ghcr\.io\/(?:hivemagnus|cheftaco)\/hivexui(?::[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$/;
 /** Remove keys from an env file's text, keeping every other line as written. */
 export function withoutKeys(text, keys) {
   return text
@@ -47,7 +47,7 @@ export function uiImagePlan(current, candidate) {
     "The release must pin its HiveXUI ui image by digest",
   );
   if (current === candidate) return { decision: "unchanged" };
-  if (!/^ghcr\.io\/cheftaco\/hivexui[:@]/.test(current ?? "")) return { decision: "kept-custom" };
+  if (!/^ghcr\.io\/(?:hivemagnus|cheftaco)\/hivexui[:@]/.test(current ?? "")) return { decision: "kept-custom" };
   return { decision: "updated", image: candidate };
 }
 export class ComposeInstallation {

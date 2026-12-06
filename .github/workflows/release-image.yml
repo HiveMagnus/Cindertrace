@@ -8,7 +8,7 @@ concurrency:
   group: release-image
   cancel-in-progress: false
 env:
-  IMAGE: ghcr.io/cheftaco/cindertrace
+  IMAGE: ghcr.io/hivemagnus/cindertrace
 jobs:
   gates:
     uses: ./.github/workflows/ci.yml
