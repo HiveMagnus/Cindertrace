@@ -12,7 +12,7 @@ ready), and authenticated `/metrics`. Every response carries an `x-request-id`.
 ## The UI: HiveXUI in local mode
 
 Cindertrace has no UI of its own. A standalone installation serves
-[HiveXUI](https://github.com/ChefTaco/HiveXUI) in local mode, which shows only
+[HiveXUI](https://github.com/HiveMagnus/HiveXUI) in local mode, which shows only
 Cindertrace's pages and signs in with the API's own local sign-in
 ([browser authentication](BROWSER_AUTH.md)):
 

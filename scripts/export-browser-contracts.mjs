@@ -14,7 +14,7 @@ export function exportBrowserContracts(root,output) {
   return{path,source,bytes,sha256:createHash('sha256').update(bytes).digest('hex')};});
  mkdirSync(output,{mode:0o700});
  for(const file of files)writeFileSync(join(output,file.path),file.bytes,{flag:'wx',mode:0o600});
- const manifest={schema:1,product:'cindertrace-browser',version:1,repository:'https://github.com/ChefTaco/cindertrace',revision,files:files.map(({path,source,sha256})=>({path,source,sha256}))};
+ const manifest={schema:1,product:'cindertrace-browser',version:1,repository:'https://github.com/HiveMagnus/Cindertrace',revision,files:files.map(({path,source,sha256})=>({path,source,sha256}))};
  writeFileSync(join(output,'provenance.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)) {

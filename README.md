@@ -1,18 +1,18 @@
 # Cindertrace
 
 Cindertrace is the self-hosted security event collection, investigation and
-response product of the [Hive:Magnus](https://github.com/ChefTaco/hive) suite. Its
+response product of the [Hive:Magnus](https://github.com/HiveMagnus/Hive) suite. Its
 API correlates network, endpoint, identity, and application observations into
 cases, preserves sanitized evidence, records revisioned investigations and
 assurance, and keeps an auditable approval trail for response actions. Its
 collector also pulls the suite products' audit exports.
 
-[HiveXUI](https://github.com/ChefTaco/HiveXUI) is Cindertrace's only UI. In the suite it
+[HiveXUI](https://github.com/HiveMagnus/HiveXUI) is Cindertrace's only UI. In the suite it
 signs in through Oathweave. The API also runs on its own, with its own local
 administrator sign-in, PostgreSQL, and Redis; a standalone installation then serves
 HiveXUI in local mode, which shows only Cindertrace's pages.
-[Hive](https://github.com/ChefTaco/hive) can provide identity and security audit
-metadata. [Magnus](https://github.com/ChefTaco/magnus) can supply fleet context
+[Hive](https://github.com/HiveMagnus/Hive) can provide identity and security audit
+metadata. [Magnus](https://github.com/HiveMagnus/Magnus) can supply fleet context
 and execute explicitly approved host responses. Both integrations are optional.
 
 **No standalone console.** Cindertrace 0.8.0 removed its own web console
@@ -23,7 +23,7 @@ HiveXUI instead; see [upgrading](docs/UPGRADING.md#from-07x-to-080) for 0.7.x in
 
 Requirements: Node.js 24.22.3+ on the 24.x line or 26.13.1+ on the 26.x line, npm, OpenSSL, and Docker
 with Compose. From a clean checkout of a release tag, for example
-`git clone --branch v0.13.1 https://github.com/ChefTaco/cindertrace.git`:
+`git clone --branch v0.13.1 https://github.com/HiveMagnus/Cindertrace.git cindertrace`:
 
 ```sh
 npm ci
@@ -56,11 +56,11 @@ See [installation](docs/INSTALLATION.md), [integrations](docs/INTEGRATIONS.md),
 Releases from 0.2.0 on are published as the container image
 `ghcr.io/cheftaco/cindertrace`, tagged with the exact version (for example `0.13.1`) for
 `linux/amd64` and `linux/arm64` with a build provenance attestation. Each
-[GitHub release](https://github.com/ChefTaco/cindertrace/releases) records the source
+[GitHub release](https://github.com/HiveMagnus/Cindertrace/releases) records the source
 commit, source tree and image digest; it has no downloadable assets. The Compose stack
 above builds the image locally from your checkout. In a Hive installation, the suite's
 `full` profile installs the published image through `hive.sh`, the
-[Hive suite controller](https://github.com/ChefTaco/hive#install-the-suite), with its own
+[Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite), with its own
 ingress and HiveXUI. Native (systemd) installations are no longer supported; only the
 0.1.0 release has a native runtime archive.
 

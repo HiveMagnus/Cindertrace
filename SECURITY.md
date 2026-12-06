@@ -1,7 +1,7 @@
 # Security reporting
 
 Do not post credentials, incident evidence, private hostnames, or exploit details
-in a public issue. Use [private vulnerability reporting](https://github.com/ChefTaco/cindertrace/security/advisories/new)
+in a public issue. Use [private vulnerability reporting](https://github.com/HiveMagnus/Cindertrace/security/advisories/new)
 or contact a maintainer through their public GitHub profile to arrange a private
 report. Include the affected version, a synthetic reproducer,
 expected behavior, and impact.
