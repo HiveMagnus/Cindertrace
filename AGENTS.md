@@ -49,6 +49,6 @@ Production cutover requires a verified restore rehearsal and one writer/dispatch
 ## Release path
 
 A `v*` tag runs `.github/workflows/release-image.yml`, which publishes
-`ghcr.io/cheftaco/cindertrace` (amd64 and arm64, exact version tags) and records the
+`ghcr.io/hivemagnus/cindertrace` (amd64 and arm64, exact version tags) and records the
 source commit, tree and image digest in a GitHub release; see docs/PUBLISHING.md.
 Hive's signed suite manifest pins the digest.

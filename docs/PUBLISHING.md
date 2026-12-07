@@ -33,7 +33,7 @@ artifact scanner against the final runtime, including every shipped dependency.
 ## Container image
 
 `.github/workflows/release-image.yml` runs on a `v*` tag. It runs the full CI workflow, builds on
-native amd64 and arm64 runners, and publishes `ghcr.io/cheftaco/cindertrace:X.Y.Z` as one
+native amd64 and arm64 runners, and publishes `ghcr.io/hivemagnus/cindertrace:X.Y.Z` as one
 multi-architecture image with a build provenance attestation. It refuses a version that already
 exists and never publishes `latest`. Each image build runs the artifact scanner against the final
 runtime. The GitHub release it creates records the source commit, the source tree and the image
