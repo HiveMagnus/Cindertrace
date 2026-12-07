@@ -54,7 +54,7 @@ See [installation](docs/INSTALLATION.md), [integrations](docs/INTEGRATIONS.md),
 [publication](docs/PUBLISHING.md).
 
 Releases from 0.2.0 on are published as the container image
-`ghcr.io/cheftaco/cindertrace`, tagged with the exact version (for example `0.13.1`) for
+`ghcr.io/hivemagnus/cindertrace`, tagged with the exact version (for example `0.13.1`) for
 `linux/amd64` and `linux/arm64` with a build provenance attestation. Each
 [GitHub release](https://github.com/HiveMagnus/Cindertrace/releases) records the source
 commit, source tree and image digest; it has no downloadable assets. The Compose stack
