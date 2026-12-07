@@ -20,7 +20,7 @@ test('runtime npm compatibility script rejects every command except the Compose 
 
 test('runtime uses the pinned maintained base, requires libzstd1 1.6.0 and keeps only the migration compatibility command', () => {
   const dockerfile = readFileSync(resolve(root, 'Dockerfile'), 'utf8');
-  assert.match(dockerfile, /ARG RUNTIME_IMAGE=ghcr\.io\/cheftaco\/hive-node-runtime:26\.[0-9.]+-[0-9]+@sha256:[a-f0-9]{64}/);
+  assert.match(dockerfile, /ARG RUNTIME_IMAGE=ghcr\.io\/hivemagnus\/hive-node-runtime:26\.[0-9.]+-[0-9]+@sha256:[a-f0-9]{64}/);
   const runtime = dockerfile.slice(dockerfile.lastIndexOf('\nFROM '));
   assert.match(runtime, /FROM \$\{RUNTIME_IMAGE\} AS runtime/);
   assert.doesNotMatch(runtime, /apt-get|dpkg|COPY --from=.*\/(usr|lib|bin)/);
