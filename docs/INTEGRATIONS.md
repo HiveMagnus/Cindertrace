@@ -133,7 +133,10 @@ letters, digits and hyphens), and the per-server audience:
 ]
 ```
 
-Each `installationId` and `source` pair is configured once. Its checkpoint key is
+Each `installationId` and `source` pair is configured once, and its `audience`
+must be exactly `<source>@<installationId>`, so a token asked for one Agent
+server is never good on another. No two sources may share a `url`: one export
+read under two sources would ingest its records twice. Its checkpoint key is
 `<installationId>:<source>` (`agents-a:hivemem`); the API stores it beside the
 source's own row and hands it back with the other checkpoints, and source lists,
 metrics and evidence leave those rows out. The collector puts the installation on
@@ -145,6 +148,14 @@ carries about its installation is never used. A source without `installationId`
 behaves exactly as before: its checkpoint key, event IDs and stored checkpoint
 are the source name, so existing checkpoints keep working.
 
+When a product's only source gets an `installationId` (a v3 installation
+converted to v4), its checkpoint moves with it, so history is not read again.
+This happens only when it is unambiguous: one source of that product, with an
+installation and no checkpoint of its own. If you add several installations of
+a product at once, the plain checkpoint stays where it is, and each
+installation reads its retained history from the start, as new events. To
+avoid that, add the converted installation first and let it poll once.
+
 The installations of one product poll side by side, each from its own checkpoint,
 and report as one source: if any fails the source is `error`, and the error and
 log name each failing installation (`hivemem (installation agents-a) audit export
@@ -152,12 +163,26 @@ returned 503`), while the others' events still arrive. Admission is by product: 
 product in `allowedSources` admits all its installations. A `chattermost` source
 without `installationId` cannot be combined with the older
 `CHATTERMOST_SECURITY_EXPORT_URL` export, which keeps its checkpoint under the
-same name; give the audit source an `installationId` or use one of the two. The
+same name. Use only one of the two ChatterMost exports for a ChatterMost
+installation: both together ingest its sign-ins and administration twice. To
+switch, remove `CHATTERMOST_SECURITY_EXPORT_URL` and
+`CHATTERMOST_SECURITY_EXPORT_TOKEN` and add the `chattermost` audit source. The
+older export's numeric checkpoint is read as the audit export's cursor, so
+collection resumes where it stopped. The
 source list is read at start today; it is kept behind one function so a later
 release can take it from Oathweave's list of linked installations.
 
 Every source polls independently each minute, so a failing product is reported in
-its own source status and never holds the others. A poll reads up to 25 pages
+its own source status and never holds the others.
+
+A product that lost records before the checkpoint answers `410` with
+`earliest_available_cursor`. This happens when a cursor is older than ChatterMost's
+kept security entries, or when Emberfold has restarted and its in-memory audit
+started again. The collector then queues a `<product>.audit.export_gap` event and
+resumes from that cursor, once per poll, so the loss is visible in Cindertrace
+and collection does not stall. The event is `low` when the product says it
+restarted and `medium` otherwise. A `410` without a cursor to resume from holds
+the checkpoint, as any other error does. A poll reads up to 25 pages
 strictly after the source's checkpoint. Each page is validated as a whole before
 any of it is queued; a malformed record, a record naming another product or a
 full queue holds the checkpoint. The checkpoint advances to each page's

@@ -75,3 +75,35 @@ it('keeps plain checkpoint keys valid and adds installation keys beside them', (
   expect(batch({ hivemem: 'c1', 'srv-a:hivemem': 'c2', 'srv-b:emberfold': 'c3' })).toBe(true);
   expect(batch({ 'srv-a:netflow': 'c1' })).toBe(false);
 });
+
+it('resumes after the older ChatterMost export, and moves a checkpoint to the installation its only source moved to', async () => {
+  const asked: Array<[string, string | null]> = [];
+  const request = async (input: string | URL) => {
+    const url = new URL(input);
+    if (url.pathname === '/api/v1/oauth/token') return page({ access_token: 'fresh', expires_in: 300 });
+    asked.push([url.host, url.searchParams.get('after')]);
+    return page({ data: [], nextCursor: null });
+  };
+  const tokens = new OathweaveTokenCache({ fetch: async (input) => {
+    const { response, body } = await request(String(input));
+    return new Response(body, { status: response.status });
+  } });
+  // The older export stored a bare sequence under `chattermost`.
+  const switched = readAuditExportConfig(auditEnv([
+    { source: 'chattermost', url: 'https://chat.example.com/api/v1/audit/export', audience: 'chattermost' },
+  ]))!;
+  const cursors = new Map([['chattermost', '1234']]);
+  await pollAuditProduct({ configs: switched, tokens, cursors, request, enqueue: () => true });
+  const encoded = Buffer.from(JSON.stringify({ i: 1234 })).toString('base64url');
+  expect(asked).toEqual([['chat.example.com', encoded]]);
+  expect(cursors.get('chattermost')).toBe(encoded);
+
+  // The same product's only source now names its installation: it continues from the plain checkpoint.
+  asked.length = 0;
+  const moved = readAuditExportConfig(auditEnv([
+    { source: 'chattermost', installationId: 'srv-a', url: 'https://chat.example.com/api/v1/audit/export', audience: 'chattermost@srv-a' },
+  ]))!;
+  await pollAuditProduct({ configs: moved, tokens, cursors, request, enqueue: () => true });
+  expect(asked).toEqual([['chat.example.com', encoded]]);
+  expect(cursors.get('srv-a:chattermost')).toBe(encoded);
+});
