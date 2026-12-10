@@ -49,6 +49,11 @@ interface Stub {
   report?: { sources: Array<{ source: string; status: string; error?: string }> };
 }
 
+const DEFAULT_SOURCES = [
+  { source: "hivemem", url: "https://hivemem.example.com/v1/audit/export", audience: "hivemem" },
+  { source: "embermend", url: "https://embermend.example.com/api/v1/audit/export", audience: "embermend" },
+];
+
 function stubNetwork(checkpoints: Record<string, string>): Stub {
   const stub: Stub = { tokenRequests: [], productRequests: [], batches: [] };
   const issued = new Map<string, string>();
@@ -82,20 +87,24 @@ function stubNetwork(checkpoints: Record<string, string>): Stub {
         issued.set(token, body.get("scope")!);
         return Response.json({ access_token: token, expires_in: 900, token_type: "Bearer" });
       }
-      if (url.host === "hivemem.example.com" && url.pathname === "/v1/audit/export") {
+      const installation = /^(srv-[a-z])\.example\.com$/.exec(url.host)?.[1];
+      if ((url.host === "hivemem.example.com" || installation) && url.pathname === "/v1/audit/export") {
         const auth = new Headers(init?.headers).get("authorization")?.replace(/^Bearer /, "");
         if (!auth || !issued.has(auth)) return Response.json({ error: "unauthorized" }, { status: 401 });
         if (!issued.get(auth)!.split(" ").includes("hivemem:audit:read"))
           return Response.json({ error: "forbidden" }, { status: 403 });
         const after = url.searchParams.get("after");
-        stub.productRequests.push({ source: "hivemem", after });
+        stub.productRequests.push({ source: installation ? `${installation}:hivemem` : "hivemem", after });
         const limit = Number(url.searchParams.get("limit") ?? 100);
         let start = 0;
         if (after) {
           const position = JSON.parse(Buffer.from(after, "base64url").toString()) as { id: number };
           start = position.id;
         }
-        const data = records.slice(start, start + limit);
+        // Each installation serves the same record IDs, and claims an installation of its own choosing.
+        const data = records
+          .slice(start, start + limit)
+          .map((record) => (installation ? { ...record, installationId: "srv-evil", details: { ...record.details, installationId: "srv-evil" } } : record));
         return Response.json({
           data,
           nextCursor: data.length ? encodeCursor({ id: start + data.length }) : null,
@@ -111,7 +120,10 @@ function stubNetwork(checkpoints: Record<string, string>): Stub {
   return stub;
 }
 
-async function startCollector(checkpoints: Record<string, string>): Promise<{ stub: Stub; logs: string[] }> {
+async function startCollector(
+  checkpoints: Record<string, string>,
+  sources: unknown[] = DEFAULT_SOURCES,
+): Promise<{ stub: Stub; logs: string[] }> {
   // A restart: the previous process's timers stop and the module loads fresh.
   vi.clearAllTimers();
   vi.restoreAllMocks();
@@ -126,10 +138,7 @@ async function startCollector(checkpoints: Record<string, string>): Promise<{ st
     SECURITY_COLLECTOR_AUDIT_OATHWEAVE_URL: "https://iam.example.com",
     SECURITY_COLLECTOR_AUDIT_CLIENT_ID: "cindertrace-audit",
     SECURITY_COLLECTOR_AUDIT_CLIENT_SECRET: "fixture-audit-client",
-    SECURITY_COLLECTOR_AUDIT_SOURCES_JSON: JSON.stringify([
-      { source: "hivemem", url: "https://hivemem.example.com/v1/audit/export", audience: "hivemem" },
-      { source: "embermend", url: "https://embermend.example.com/api/v1/audit/export", audience: "embermend" },
-    ]),
+    SECURITY_COLLECTOR_AUDIT_SOURCES_JSON: JSON.stringify(sources),
   }))
     vi.stubEnv(name, value);
   const logs: string[] = [];
@@ -187,4 +196,47 @@ it("collects from a stub product, isolates a failing source and resumes from the
       expect.objectContaining({ source: "hivemem", status: "healthy", checkpoint: cursor250 }),
     ]),
   );
+});
+
+it("pulls one product from several installations, each with its own checkpoint, stamped by the collector", async () => {
+  const sources = [
+    { source: "hivemem", url: "https://hivemem.example.com/v1/audit/export", audience: "hivemem" },
+    { source: "hivemem", installationId: "srv-a", url: "https://srv-a.example.com/v1/audit/export", audience: "hivemem@srv-a" },
+    { source: "hivemem", installationId: "srv-b", url: "https://srv-b.example.com/v1/audit/export", audience: "hivemem@srv-b" },
+  ];
+  const cursor200 = encodeCursor({ id: 200 });
+  const cursor250 = encodeCursor({ id: 250 });
+  // The plain source resumes from the checkpoint stored before installations existed; srv-a from its own.
+  const first = await startCollector({ hivemem: cursor250, "srv-a:hivemem": cursor200 }, sources);
+  const asked = (source: string) => first.stub.productRequests.filter((r) => r.source === source).map((r) => r.after);
+  expect(asked("hivemem")).toEqual([cursor250]);
+  expect(asked("srv-a:hivemem")).toEqual([cursor200, cursor250]);
+  expect(asked("srv-b:hivemem")).toEqual([null, cursor200, cursor250]);
+  // One product, one status: all three installations polled.
+  expect(first.stub.report!.sources.filter((s) => s.source === "hivemem")).toEqual([
+    expect.objectContaining({ source: "hivemem", status: "healthy", checkpoint: cursor250 }),
+  ]);
+  for (let tick = 0; tick < 6; tick++) await vi.advanceTimersByTimeAsync(2_000);
+  const events = first.stub.batches.flatMap((batch) => batch.events);
+  // 50 records from srv-a and 250 from srv-b, though both serve the same record IDs.
+  expect(events).toHaveLength(300);
+  expect(new Set(events.map((event) => event.eventId)).size).toBe(300);
+  expect(events.filter((event) => event.attributes["installationId"] === "srv-a")).toHaveLength(50);
+  expect(events.filter((event) => event.attributes["installationId"] === "srv-b")).toHaveLength(250);
+  expect(events.some((event) => event.attributes["installationId"] === "srv-evil")).toBe(false);
+  expect(events.find((event) => event.attributes["installationId"] === "srv-b")!.sourceEventId).toBe("srv-b:hivemem:audit:1");
+  expect(first.stub.batches.at(-1)!.checkpoints).toEqual({
+    hivemem: cursor250,
+    "srv-a:hivemem": cursor250,
+    "srv-b:hivemem": cursor250,
+  });
+
+  // Restart: every installation continues after its own stored checkpoint.
+  const second = await startCollector({ hivemem: cursor250, "srv-a:hivemem": cursor250, "srv-b:hivemem": cursor250 }, sources);
+  expect(second.stub.productRequests.map((r) => [r.source, r.after]).sort()).toEqual([
+    ["hivemem", cursor250],
+    ["srv-a:hivemem", cursor250],
+    ["srv-b:hivemem", cursor250],
+  ]);
+  expect(second.stub.batches).toEqual([]);
 });

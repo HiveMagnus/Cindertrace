@@ -88,9 +88,10 @@ checksums, and signed payloads are never rewritten for branding.
 ## Suite product audit
 
 The collector pulls HiveAuditRecord v1 from HiveMem, HiveSkills, ArdentStudio,
-Embermend and Proser through each product's `GET <api>/v1/audit/export?after=<cursor>&limit=200`
-and ingests it under the sources `hivemem`, `hiveskills`, `ardentstudio`,
-`embermend` and `proser`. Add those sources to the collector's `allowedSources` in
+Embermend, Proser, ChatterMost and Emberfold through each product's
+`GET <api>/v1/audit/export?after=<cursor>&limit=200` and ingests it under the
+sources `hivemem`, `hiveskills`, `ardentstudio`, `embermend`, `proser`,
+`chattermost` and `emberfold`. Add those sources to the collector's `allowedSources` in
 `SECURITY_FUSION_COLLECTOR_CREDENTIALS_JSON`; a configured source outside the
 collector's admission stops polling at startup.
 
@@ -104,7 +105,8 @@ Configure the products with `SECURITY_COLLECTOR_AUDIT_SOURCES_JSON`, a JSON list
 ]
 ```
 
-`url` is the product's internal HTTPS export URL. `scope` defaults to
+`url` is the product's internal HTTPS export URL (ChatterMost serves it at
+`/api/v1/audit/export`, Emberfold at `/v1/audit/export`). `scope` defaults to
 `<source>:audit:read`, the permission each product checks. Tokens come from
 Oathweave client credentials at `<SECURITY_COLLECTOR_AUDIT_OATHWEAVE_URL>/api/v1/oauth/token`
 with `SECURITY_COLLECTOR_AUDIT_CLIENT_ID` and either
@@ -115,6 +117,44 @@ product's audience and its `<product>:audit:read` permission. When the token is 
 JWT, the collector refuses one whose `aud` does not include the configured
 `audience`. Tokens are cached until shortly before they expire (a fifth of the
 lifetime, at most a minute early) and are refreshed once when a product answers 401.
+
+### Several installations of one product
+
+A suite v4 tenant runs one Ops server and several Agent servers, each with its own
+HiveMem, HiveSkills, ChatterMost and Emberfold. Give each such source an
+`installationId`, the installation's ID as Oathweave lists it (1 to 64 lowercase
+letters, digits and hyphens), and the per-server audience:
+
+```json
+[
+  {"source": "hivemem", "url": "https://hivemem.internal.example/v1/audit/export", "audience": "hivemem"},
+  {"source": "hivemem", "installationId": "agents-a", "url": "https://agents-a.internal.example/hivemem/v1/audit/export", "audience": "hivemem@agents-a"},
+  {"source": "chattermost", "installationId": "agents-a", "url": "https://agents-a.internal.example/chat/api/v1/audit/export", "audience": "chattermost@agents-a"}
+]
+```
+
+Each `installationId` and `source` pair is configured once. Its checkpoint key is
+`<installationId>:<source>` (`agents-a:hivemem`); the API stores it beside the
+source's own row and hands it back with the other checkpoints, and source lists,
+metrics and evidence leave those rows out. The collector puts the installation on
+every event it reads from that source, as the `installationId` attribute and in
+the summary, and scopes the event ID (`sha256(<installationId>:<source>:<record id>)`),
+`sourceEventId` and evidence locator (`<installationId>:<record id>`) with it, so
+the same record ID from two installations stays two events. A value a record
+carries about its installation is never used. A source without `installationId`
+behaves exactly as before: its checkpoint key, event IDs and stored checkpoint
+are the source name, so existing checkpoints keep working.
+
+The installations of one product poll side by side, each from its own checkpoint,
+and report as one source: if any fails the source is `error`, and the error and
+log name each failing installation (`hivemem (installation agents-a) audit export
+returned 503`), while the others' events still arrive. Admission is by product: a
+product in `allowedSources` admits all its installations. A `chattermost` source
+without `installationId` cannot be combined with the older
+`CHATTERMOST_SECURITY_EXPORT_URL` export, which keeps its checkpoint under the
+same name; give the audit source an `installationId` or use one of the two. The
+source list is read at start today; it is kept behind one function so a later
+release can take it from Oathweave's list of linked installations.
 
 Every source polls independently each minute, so a failing product is reported in
 its own source status and never holds the others. A poll reads up to 25 pages

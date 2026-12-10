@@ -95,7 +95,8 @@
                             "hiveskills",
                             "ardentstudio",
                             "embermend",
-                            "proser"
+                            "proser",
+                            "emberfold"
                           ]
                         },
                         "sourceEventId": {
@@ -232,26 +233,7 @@
                     "type": "object",
                     "propertyNames": {
                       "type": "string",
-                      "enum": [
-                        "unifi_dns",
-                        "unifi_ids",
-                        "netflow",
-                        "wazuh",
-                        "tailscale",
-                        "magnus",
-                        "hive",
-                        "chattermost",
-                        "magnus_ui",
-                        "aegis_ui",
-                        "security_console",
-                        "cindertrace_ui",
-                        "mattermost",
-                        "hivemem",
-                        "hiveskills",
-                        "ardentstudio",
-                        "embermend",
-                        "proser"
-                      ]
+                      "pattern": "^(?:(?:unifi_dns|unifi_ids|netflow|wazuh|tailscale|magnus|hive|chattermost|magnus_ui|aegis_ui|security_console|cindertrace_ui|mattermost|hivemem|hiveskills|ardentstudio|embermend|proser|emberfold)|[a-z0-9][a-z0-9-]{0,63}:(?:hivemem|hiveskills|ardentstudio|embermend|proser|chattermost|emberfold))$"
                     },
                     "additionalProperties": {
                       "type": "string",
@@ -368,7 +350,7 @@
                   },
                   "sources": {
                     "minItems": 1,
-                    "maxItems": 18,
+                    "maxItems": 19,
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -393,7 +375,8 @@
                             "hiveskills",
                             "ardentstudio",
                             "embermend",
-                            "proser"
+                            "proser",
+                            "emberfold"
                           ]
                         },
                         "status": {

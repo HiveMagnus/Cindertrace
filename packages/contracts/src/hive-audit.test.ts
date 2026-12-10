@@ -14,8 +14,14 @@ const record = {
 };
 
 it('adds the suite audit sources', () => {
-  for (const source of ['hivemem', 'hiveskills', 'ardentstudio', 'embermend', 'proser'])
+  for (const source of ['hivemem', 'hiveskills', 'ardentstudio', 'embermend', 'proser', 'chattermost', 'emberfold'])
     expect(securityFusionSourceSchema.parse(source)).toBe(source);
+});
+
+it('reads ChatterMost and Emberfold records', () => {
+  for (const [product, id] of [['chattermost', 'chattermost:audit:12'], ['emberfold', 'emberfold:audit:0123456789ab.3']])
+    expect(hiveAuditRecordSchema.parse({ ...record, product, id })).toMatchObject({ product, id });
+  expect(hiveAuditRecordSchema.safeParse({ ...record, product: 'emberfold', id: 'chattermost:audit:1' }).success).toBe(false);
 });
 
 it('parses HiveAuditRecord v1 and rejects mismatched or oversized records', () => {

@@ -65,6 +65,7 @@ const sourceTrust: Record<string, number> = {
   ardentstudio: 0.9,
   embermend: 0.9,
   proser: 0.9,
+  emberfold: 0.9,
 };
 
 const MAGNUS_SOURCE_STATE_TOUCH_INTERVAL_MS = 60_000;
@@ -870,10 +871,12 @@ export async function ingestSecurityFusionBatch(
       },
     });
   }
-  for (const [source, checkpoint] of Object.entries(batch.checkpoints ?? {})) {
+  // A key is a source, or `<installationId>:<source>` for one installation's cursor of a suite
+  // audit product: its own row, holding the checkpoint only (see SOURCE_ROWS).
+  for (const [key, checkpoint] of Object.entries(batch.checkpoints ?? {})) {
     await db.securityFusionSourceState.upsert({
-      where: { source },
-      create: { id: source, source, status: "configured", checkpoint },
+      where: { source: key },
+      create: { id: key, source: key, status: "configured", checkpoint },
       update: { checkpoint },
     });
   }

@@ -1,3 +1,4 @@
+import { SOURCE_ROWS } from "../services/source-state.js";
 import { approvalMode } from "../config/settings.js";
 import { requireRecentAuthentication } from "../config/approval-policy.js";
 import { registerLabRoutes } from "./investigation-lab.js";
@@ -16,6 +17,7 @@ import {
   securityFusionInvestigationDraftSchema,
   securityFusionSourceReportSchema,
   securityFusionSourceSchema,
+  checkpointKeyParts,
 } from "@cindertrace/contracts";
 import type { AppVariables } from "../types/index.js";
 import { getDb } from "../db/index.js";
@@ -326,11 +328,14 @@ securityFusionRouter.post("/ingest/events", async (c) => {
     const disallowed = parsed.data.events.find(
       (event) => !credential.allowedSources.includes(event.source),
     );
-    const checkpointSources = Object.keys(parsed.data.checkpoints ?? {});
+    // A checkpoint key is a source or `<installationId>:<source>`: admission is by its source.
+    const checkpointSources = Object.keys(parsed.data.checkpoints ?? {}).map(
+      (key) => checkpointKeyParts(key)?.source,
+    );
     if (
       disallowed ||
       checkpointSources.some(
-        (source) => !credential.allowedSources.includes(source as never),
+        (source) => !source || !credential.allowedSources.includes(source),
       )
     ) {
       throw new HttpError(
@@ -374,7 +379,11 @@ securityFusionRouter.get("/ingest/checkpoints", async (c) => {
   const states = await getDb().securityFusionSourceState.findMany({
     where: {
       checkpoint: { not: null },
-      source: { in: credential.allowedSources },
+      // The admitted sources, and their cursors per installation (`<installationId>:<source>`).
+      OR: [
+        { source: { in: credential.allowedSources } },
+        ...credential.allowedSources.map((source) => ({ source: { endsWith: `:${source}` } })),
+      ],
     },
     select: { source: true, checkpoint: true },
   });
@@ -382,7 +391,12 @@ securityFusionRouter.get("/ingest/checkpoints", async (c) => {
     success: true,
     allowedSources: credential.allowedSources,
     data: Object.fromEntries(
-      states.map((state) => [state.source, state.checkpoint]),
+      states
+        .filter((state) => {
+          const parts = checkpointKeyParts(state.source);
+          return parts !== undefined && credential.allowedSources.includes(parts.source);
+        })
+        .map((state) => [state.source, state.checkpoint]),
     ),
   });
 });
@@ -515,7 +529,7 @@ securityFusionRouter.get("/overview", async (c) => {
       orderBy: { lastSeenAt: "desc" },
       take: 12,
     }) : Promise.resolve([]),
-    db.securityFusionSourceState.findMany({ orderBy: { source: "asc" } }),
+    db.securityFusionSourceState.findMany({ where: SOURCE_ROWS, orderBy: { source: "asc" } }),
     db.securityFusionCase.groupBy({
       by: ["severity"],
       where: {
@@ -542,6 +556,7 @@ securityFusionRouter.get("/overview", async (c) => {
 
 securityFusionRouter.get("/sources", async (c) => {
   const rows = await getDb().securityFusionSourceState.findMany({
+    where: SOURCE_ROWS,
     orderBy: { source: "asc" },
   });
   const known = new Map(rows.map((row) => [row.source, row]));

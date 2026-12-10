@@ -7,6 +7,8 @@ import {
 import {
   OathweaveTokenCache,
   auditRecordEvent,
+  configuredAuditSources,
+  pollAuditProduct,
   auditSeverity,
   embermendSignal,
   oathweaveTokenUrl,
@@ -40,6 +42,7 @@ const credentials: ClientCredentials = {
 
 const config: AuditSourceConfig = {
   source: "hivemem",
+  key: "hivemem",
   url: "https://hivemem.example.com/v1/audit/export",
   audience: "hivemem",
   scope: "hivemem:audit:read",
@@ -139,6 +142,71 @@ describe("audit export configuration", () => {
     expect(() =>
       readAuditExportConfig({ ...base, SECURITY_COLLECTOR_AUDIT_SOURCES_JSON: JSON.stringify(sources) }),
     ).toThrow(message);
+  });
+  it("keeps a source without installationId exactly as before", () => {
+    const [source] = readAuditExportConfig({
+      ...base,
+      SECURITY_COLLECTOR_AUDIT_SOURCES_JSON: JSON.stringify([
+        { source: "hivemem", url: "https://hivemem.example.com/v1/audit/export", audience: "hivemem" },
+      ]),
+    })!;
+    // The checkpoint key is the source itself, so a stored `hivemem` cursor keeps working.
+    expect(source).toEqual({ ...config, url: "https://hivemem.example.com/v1/audit/export" });
+    expect(source).not.toHaveProperty("installationId");
+  });
+  it("pulls one product from several installations, each under its own key", () => {
+    const sources = readAuditExportConfig({
+      ...base,
+      SECURITY_COLLECTOR_AUDIT_SOURCES_JSON: JSON.stringify([
+        { source: "hivemem", url: "https://hivemem.example.com/v1/audit/export", audience: "hivemem" },
+        { source: "hivemem", installationId: "srv-a", url: "https://a.example.com/v1/audit/export", audience: "hivemem@srv-a" },
+        { source: "hivemem", installationId: "srv-b", url: "https://b.example.com/v1/audit/export", audience: "hivemem@srv-b" },
+        { source: "chattermost", installationId: "srv-a", url: "https://a.example.com/api/v1/audit/export", audience: "chattermost@srv-a" },
+        { source: "emberfold", installationId: "srv-a", url: "https://a.example.com/v1/audit/export", audience: "emberfold@srv-a" },
+      ]),
+    })!;
+    expect(sources.map((s) => [s.key, s.installationId, s.scope])).toEqual([
+      ["hivemem", undefined, "hivemem:audit:read"],
+      ["srv-a:hivemem", "srv-a", "hivemem:audit:read"],
+      ["srv-b:hivemem", "srv-b", "hivemem:audit:read"],
+      ["srv-a:chattermost", "srv-a", "chattermost:audit:read"],
+      ["srv-a:emberfold", "srv-a", "emberfold:audit:read"],
+    ]);
+  });
+  it.each([
+    [
+      [
+        { source: "hivemem", installationId: "srv-a", url: "https://x.example.com", audience: "a" },
+        { source: "hivemem", installationId: "srv-a", url: "https://y.example.com", audience: "a" },
+      ],
+      "configured twice for installation srv-a",
+    ],
+    [[{ source: "hivemem", installationId: "Srv-A", url: "https://x.example.com", audience: "a" }], "installationId"],
+    [[{ source: "hivemem", installationId: "srv:a", url: "https://x.example.com", audience: "a" }], "installationId"],
+    [[{ source: "hivemem", installationId: "a".repeat(65), url: "https://x.example.com", audience: "a" }], "installationId"],
+    [[{ source: "hivemem", installationId: 7, url: "https://x.example.com", audience: "a" }], "installationId"],
+  ])("rejects installation sources %j", (sources, message) => {
+    expect(() =>
+      readAuditExportConfig({ ...base, SECURITY_COLLECTOR_AUDIT_SOURCES_JSON: JSON.stringify(sources) }),
+    ).toThrow(message);
+  });
+  it("keeps the older ChatterMost export's cursor apart from a ChatterMost audit source", () => {
+    const json = (installationId?: string) =>
+      JSON.stringify([{ source: "chattermost", ...(installationId ? { installationId } : {}), url: "https://chat.example.com/api/v1/audit/export", audience: "chattermost" }]);
+    const legacy = { CHATTERMOST_SECURITY_EXPORT_URL: "https://chat.example.com/api/v4/security/events" };
+    expect(() => readAuditExportConfig({ ...base, ...legacy, SECURITY_COLLECTOR_AUDIT_SOURCES_JSON: json() })).toThrow(
+      "conflicts with CHATTERMOST_SECURITY_EXPORT_URL",
+    );
+    expect(readAuditExportConfig({ ...base, ...legacy, SECURITY_COLLECTOR_AUDIT_SOURCES_JSON: json("srv-a") })![0]!.key).toBe("srv-a:chattermost");
+    expect(readAuditExportConfig({ ...base, SECURITY_COLLECTOR_AUDIT_SOURCES_JSON: json() })![0]!.key).toBe("chattermost");
+  });
+  it("serves the source list through one function", async () => {
+    const sources = readAuditExportConfig({
+      ...base,
+      SECURITY_COLLECTOR_AUDIT_SOURCES_JSON: JSON.stringify([{ source: "hivemem", url: "https://x.example.com", audience: "a" }]),
+    });
+    expect(await configuredAuditSources(sources)()).toEqual(sources);
+    expect(await configuredAuditSources(null)()).toEqual([]);
   });
   it("requires one client secret", () => {
     const json = JSON.stringify([{ source: "hivemem", url: "https://x.example.com", audience: "a" }]);
@@ -343,6 +411,60 @@ function tokenCache(counter: { tokens: number }, now = () => 0) {
   }, now);
 }
 
+describe("installation stamping", () => {
+  const claimed = record(1, { details: { installationId: "srv-evil", installation: "srv-evil" } });
+  it("leaves an event read without an installation exactly as before", () => {
+    const event = auditRecordEvent(claimed);
+    expect(event).toEqual(auditRecordEvent(claimed, undefined));
+    expect(event.sourceEventId).toBe("hivemem:audit:1");
+    expect(event.attributes).not.toHaveProperty("installationId");
+    expect(event.summary).not.toContain("installation");
+  });
+  it("stamps the collector's installation, scoping the event and source event IDs", () => {
+    const plain = auditRecordEvent(claimed);
+    const a = securityFusionEventSchema.parse(auditRecordEvent(claimed, "srv-a"));
+    const b = auditRecordEvent(claimed, "srv-b");
+    expect(a.attributes["installationId"]).toBe("srv-a");
+    expect(b.attributes["installationId"]).toBe("srv-b");
+    // A value claimed inside the record stays in its details and never becomes the installation.
+    expect(a.attributes["details"]).toEqual({ installationId: "srv-evil", installation: "srv-evil" });
+    expect(new Set([plain.eventId, a.eventId, b.eventId]).size).toBe(3);
+    expect(a.sourceEventId).toBe("srv-a:hivemem:audit:1");
+    expect(a.evidence).toEqual([{ sourceLocator: "srv-a:hivemem:audit:1", mediaType: "application/json" }]);
+    expect(a.summary).toBe(`${plain.summary} (installation srv-a)`);
+  });
+  it("maps ChatterMost and Emberfold records", () => {
+    const chat = auditRecordEvent({
+      id: "chattermost:audit:7",
+      product: "chattermost",
+      occurredAt: "2026-12-10T10:00:00Z",
+      action: "session.login_failed",
+      outcome: "failure",
+      actor: { type: "user", id: "unknown" },
+      target: { type: "session" },
+      details: { reason: "bad_password" },
+    }, "srv-a");
+    expect(securityFusionEventSchema.parse(chat)).toMatchObject({
+      source: "chattermost", kind: "chattermost.session.login_failed", severity: "medium",
+      summary: "ChatterMost session.login_failed by user unknown on session failed (installation srv-a)",
+    });
+    const fold = auditRecordEvent({
+      id: "emberfold:audit:0123456789ab.4",
+      product: "emberfold",
+      occurredAt: "2026-12-10T10:00:00Z",
+      action: "context.recall",
+      outcome: "success",
+      actor: { type: "service", id: "ardent-example" },
+      target: { type: "operation", id: "/v1/recall" },
+      details: { auth: "oathweave", status: 200 },
+    });
+    expect(securityFusionEventSchema.parse(fold)).toMatchObject({
+      source: "emberfold", kind: "emberfold.context.recall", severity: "info",
+      entities: [{ type: "service", value: "ardent-example" }],
+    });
+  });
+});
+
 describe("Oathweave token cache", () => {
   it("caches until shortly before expiry", async () => {
     let clock = 0;
@@ -535,5 +657,76 @@ describe("pollAuditSource", () => {
         enqueue: () => true,
       }),
     ).rejects.toThrow("hivemem audit export returned 401");
+  });
+});
+
+describe("pollAuditProduct", () => {
+  const installation = (installationId: string): AuditSourceConfig => ({
+    ...config,
+    installationId,
+    key: `${installationId}:hivemem`,
+    url: `https://${installationId}.example.com/v1/audit/export`,
+    audience: `hivemem@${installationId}`,
+  });
+  /** Each installation serves the same record IDs, as two separate HiveMem installations would. */
+  function fleet(failing: Set<string> = new Set()) {
+    const calls: Array<{ host: string; after: string | null }> = [];
+    const request = async (input: string | URL) => {
+      const url = new URL(input);
+      if (url.pathname === "/api/v1/oauth/token") return result({ access_token: "fresh", expires_in: 300 });
+      const after = url.searchParams.get("after");
+      calls.push({ host: url.host, after });
+      if (failing.has(url.host)) return result({ error: "unavailable" }, 503);
+      return result(after === "c2" ? { data: [], nextCursor: null } : { data: [record(1), record(2)], nextCursor: "c2" });
+    };
+    return { calls, request };
+  }
+
+  it("polls each installation from its own cursor and keeps their events apart", async () => {
+    const stub = fleet();
+    const cursors = new Map([["hivemem", "legacy"], ["srv-a:hivemem", "c0"]]);
+    const events: SecurityFusionEvent[] = [];
+    const stats = { records: 0, pages: 0 };
+    await pollAuditProduct({
+      configs: [installation("srv-a"), installation("srv-b")],
+      tokens: cacheFor(stub.request),
+      cursors,
+      request: stub.request,
+      enqueue: (event) => events.push(event) > 0,
+      stats,
+    });
+    expect(stub.calls.filter((c) => c.host === "srv-a.example.com").map((c) => c.after)).toEqual(["c0", "c2"]);
+    // A new installation starts from its beginning, never from the plain source's cursor.
+    expect(stub.calls.filter((c) => c.host === "srv-b.example.com").map((c) => c.after)).toEqual([null, "c2"]);
+    expect(Object.fromEntries(cursors)).toEqual({ hivemem: "legacy", "srv-a:hivemem": "c2", "srv-b:hivemem": "c2" });
+    expect(stats).toEqual({ records: 4, pages: 4 });
+    expect(new Set(events.map((e) => e.eventId)).size).toBe(4);
+    expect(events.map((e) => e.attributes["installationId"]).sort()).toEqual(["srv-a", "srv-a", "srv-b", "srv-b"]);
+  });
+
+  it("lets one installation fail without holding another, naming each failure", async () => {
+    const stub = fleet(new Set(["srv-b.example.com", "srv-c.example.com"]));
+    const cursors = new Map<string, string>();
+    const events: SecurityFusionEvent[] = [];
+    await expect(
+      pollAuditProduct({
+        configs: [installation("srv-a"), installation("srv-b"), installation("srv-c")],
+        tokens: cacheFor(stub.request),
+        cursors,
+        request: stub.request,
+        enqueue: (event) => events.push(event) > 0,
+      }),
+    ).rejects.toThrow(
+      "hivemem (installation srv-b) audit export returned 503; hivemem (installation srv-c) audit export returned 503",
+    );
+    expect(Object.fromEntries(cursors)).toEqual({ "srv-a:hivemem": "c2" });
+    expect(events).toHaveLength(2);
+  });
+
+  it("fails a product with one source with that source's own error, as before", async () => {
+    const stub = fleet(new Set(["hivemem.example.com"]));
+    await expect(
+      pollAuditProduct({ configs: [config], tokens: cacheFor(stub.request), cursors: new Map(), request: stub.request, enqueue: () => true }),
+    ).rejects.toThrow(/^hivemem audit export returned 503$/);
   });
 });

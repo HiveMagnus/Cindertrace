@@ -1,8 +1,15 @@
 import { z } from 'zod';
 
 /** Suite products whose audit Cindertrace pulls from `GET <api>/v1/audit/export`. */
-export const hiveAuditProductSchema = z.enum(['hivemem', 'hiveskills', 'ardentstudio', 'embermend', 'proser']);
+export const hiveAuditProductSchema = z.enum(['hivemem', 'hiveskills', 'ardentstudio', 'embermend', 'proser', 'chattermost', 'emberfold']);
 export type HiveAuditProduct = z.infer<typeof hiveAuditProductSchema>;
+
+/**
+ * The installation an audit source belongs to (a suite v4 Agent server), as Oathweave names
+ * linked installations. The collector sets it from its own source list, never from a record.
+ */
+export const AUDIT_INSTALLATION_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const auditInstallationIdSchema = z.string().regex(AUDIT_INSTALLATION_ID_PATTERN);
 
 const optionalText = (max: number) => z.string().min(1).max(max).optional();
 const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
@@ -13,7 +20,7 @@ const MAX_DETAILS_BYTES = 4096;
  * are stripped so an additive product change does not stop collection.
  */
 export const hiveAuditRecordSchema = z.object({
-  id: z.string().regex(/^(hivemem|hiveskills|ardentstudio|embermend|proser):audit:[A-Za-z0-9._:-]{1,200}$/),
+  id: z.string().regex(/^(hivemem|hiveskills|ardentstudio|embermend|proser|chattermost|emberfold):audit:[A-Za-z0-9._:-]{1,200}$/),
   product: hiveAuditProductSchema,
   occurredAt: z.string().datetime({ offset: true }),
   action: z.string().max(160).regex(/^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/),

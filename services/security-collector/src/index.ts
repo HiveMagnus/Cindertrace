@@ -51,8 +51,10 @@ import { fetchCompleteLokiWindow } from "./loki-query.js";
 import { listenUdp, readUdpListenerConfig } from "./udp-listener.js";
 import {
   OathweaveTokenCache,
-  pollAuditSource,
+  configuredAuditSources,
+  pollAuditProduct,
   readAuditExportConfig,
+  type AuditSourceConfig,
 } from "./audit-export.js";
 
 const runtimeConfig = readSecurityCollectorRuntimeConfig();
@@ -63,6 +65,8 @@ const quietPolicy = readQuietSourcePolicy(
   securityFusionSourceSchema.options,
 );
 const auditSources = readAuditExportConfig();
+// Every poll asks this one function for the audit sources (later: Oathweave's linked installations).
+const listAuditSources = configuredAuditSources(auditSources);
 const controlUrl = (
   process.env["CINDERTRACE_API_URL"] ??
   process.env["CONTROL_API_URL"] ??
@@ -777,17 +781,24 @@ async function pollSources(): Promise<void> {
       ),
     );
   }
-  // Each product polls independently; one failing source never holds the others.
-  for (const config of auditSources ?? []) {
+  // Each product polls independently; one failing source never holds the others. The
+  // installations of one product (one source each) are polled together, each from its own cursor.
+  const products = new Map<SecurityFusionSource, AuditSourceConfig[]>();
+  for (const config of await listAuditSources()) {
+    if (!sourceHealth.has(config.source)) setSourceStatus(config.source, "configured");
+    const configs = products.get(config.source);
+    if (configs) configs.push(config);
+    else products.set(config.source, [config]);
+  }
+  for (const [source, configs] of products) {
     const stats = { records: 0, pages: 0 };
-    pollStats.set(config.source, stats);
+    pollStats.set(source, stats);
     work.push(
-      runPoll(`${config.source} audit export poll failed`, [config.source], () =>
-        pollAuditSource({
-          config,
+      runPoll(`${source} audit export poll failed`, [source], () =>
+        pollAuditProduct({
+          configs,
           tokens: auditTokens,
-          cursor: cursors.get(config.source),
-          setCursor: (cursor) => cursors.set(config.source, cursor),
+          cursors,
           request,
           enqueue,
           stats,
