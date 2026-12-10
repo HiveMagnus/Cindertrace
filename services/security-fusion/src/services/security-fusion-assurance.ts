@@ -1,3 +1,4 @@
+import { SOURCE_ROWS } from "./source-state.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getDb, type Prisma } from "../db/index.js";
@@ -276,7 +277,7 @@ async function caseEvidence(caseId: string, db: EvidenceDb = getDb()) {
     db.securityFusionCaseEvent.findMany({ where: { caseId }, select: { eventId: true } }),
     db.securityFusionCaseEntity.findMany({ where: { caseId }, select: { entityId: true } }),
     db.securityFusionAction.findMany({ where: { caseId }, orderBy: { id: "asc" }, select: { id: true, status: true, resultJson: true, updatedAt: true } }),
-    db.securityFusionSourceState.findMany(),
+    db.securityFusionSourceState.findMany({ where: SOURCE_ROWS }),
   ]);
   if (!caseRow) throw new HttpError(404, "NOT_FOUND", "Security case not found");
   const [events, entities] = await Promise.all([

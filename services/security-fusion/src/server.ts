@@ -1,3 +1,4 @@
+import { SOURCE_ROWS } from "./services/source-state.js";
 import { auditExportRouter } from "./routes/audit-export.js";
 import {isRehearsal,securityWritesEnabled} from "./config/rehearsal.js";
 import { readFile } from "node:fs/promises";
@@ -70,7 +71,7 @@ app.get("/metrics", async (c) => {
     )
   )
     return c.json({ error: "Unauthorized" }, 401);
-  const sources = await getDb().securityFusionSourceState.findMany();
+  const sources = await getDb().securityFusionSourceState.findMany({ where: SOURCE_ROWS });
   let extra = sources
     .map(
       (s) =>
@@ -115,6 +116,7 @@ app.get("/api/v1/security-fusion/summary", async (c) => {
       _count: { id: true },
     }),
     getDb().securityFusionSourceState.findMany({
+      where: SOURCE_ROWS,
       select: {
         source: true,
         status: true,

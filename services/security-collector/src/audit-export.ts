@@ -1,8 +1,12 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { encodeAuditCursor } from "@hivemagnus/hive-common/audit";
 import {
+  AUDIT_INSTALLATION_ID_PATTERN,
   agentActorIdSchema,
   agentEntityValue,
   agentRefSchema,
+  checkpointKey,
   hiveAuditExportPageSchema,
   hiveAuditProductSchema,
   hiveAuditRecordSchema,
@@ -40,16 +44,31 @@ export interface ClientCredentials {
 
 export interface AuditSourceConfig {
   source: HiveAuditProduct;
+  /**
+   * The installation this source belongs to (a suite v4 Agent server), from the collector's own
+   * source list. The collector stamps it on every event it reads from the source; a record never
+   * sets it. Absent for a source configured without one, which behaves exactly as before.
+   */
+  installationId?: string;
+  /** The operator confirmed that this is the same feed that used the plain product checkpoint. */
+  carryLegacyCheckpoint?: true;
+  /** The checkpoint and deduplication key: `<installationId>:<source>`, or the source alone. */
+  key: string;
   url: string;
   audience: string;
   scope: string;
   credentials: ClientCredentials;
 }
 
+/** How logs and errors name a source: the product, and its installation when it has one. */
+export const auditSourceLabel = (config: Pick<AuditSourceConfig, "source" | "installationId">): string =>
+  config.installationId ? `${config.source} (installation ${config.installationId})` : config.source;
+
 export const AUDIT_EXPORT_PAGE_LIMIT = 200;
 export const AUDIT_EXPORT_MAX_PAGES_PER_POLL = 25;
 
 const ENV = {
+  legacyChatterMost: "CHATTERMOST_SECURITY_EXPORT_URL",
   sources: "SECURITY_COLLECTOR_AUDIT_SOURCES_JSON",
   oathweaveUrl: "SECURITY_COLLECTOR_AUDIT_OATHWEAVE_URL",
   clientId: "SECURITY_COLLECTOR_AUDIT_CLIENT_ID",
@@ -88,7 +107,9 @@ export function oathweaveTokenUrl(base: string): string {
  * Read `SECURITY_COLLECTOR_AUDIT_SOURCES_JSON` and the Oathweave client
  * settings. Returns null when no audit source is configured. Each source may
  * name its own `clientId` and `clientSecretFile`, because an Oathweave machine
- * client issues tokens for one audience.
+ * client issues tokens for one audience. A source may name its `installationId`
+ * (a suite v4 Agent server), so one product can be pulled from several
+ * installations; each `installationId` and source pair is configured once.
  */
 export function readAuditExportConfig(
   env: NodeJS.ProcessEnv = process.env,
@@ -128,7 +149,8 @@ export function readAuditExportConfig(
     return shared;
   };
   const seen = new Set<string>();
-  return parsed.map((entry, index) => {
+  const urls = new Set<string>();
+  const sources = parsed.map((entry, index): AuditSourceConfig => {
     const label = `${ENV.sources}[${index}]`;
     if (!entry || typeof entry !== "object" || Array.isArray(entry))
       throw new Error(`${label} must be an object`);
@@ -136,10 +158,40 @@ export function readAuditExportConfig(
     const source = hiveAuditProductSchema.safeParse(item["source"]);
     if (!source.success)
       throw new Error(`${label}.source must be one of ${hiveAuditProductSchema.options.join(", ")}`);
-    if (seen.has(source.data)) throw new Error(`${label}.source is configured twice`);
-    seen.add(source.data);
+    let installationId: string | undefined;
+    if (item["installationId"] !== undefined) {
+      if (typeof item["installationId"] !== "string" || !AUDIT_INSTALLATION_ID_PATTERN.test(item["installationId"]))
+        throw new Error(`${label}.installationId must be 1-64 lowercase letters, digits or hyphens, starting with a letter or digit`);
+      installationId = item["installationId"];
+    }
+    const key = checkpointKey(source.data, installationId);
+    if (seen.has(key))
+      throw new Error(
+        installationId
+          ? `${label}: ${source.data} is configured twice for installation ${installationId}`
+          : `${label}.source is configured twice`,
+      );
+    seen.add(key);
+    // The older ChatterMost export keeps its cursor under `chattermost`: an audit source of the
+    // same key would share it. One of the two, or give the audit source its installation.
+    if (item["carryLegacyCheckpoint"] !== undefined && typeof item["carryLegacyCheckpoint"] !== "boolean")
+      throw new Error(`${label}.carryLegacyCheckpoint must be a boolean`);
+    const carryLegacyCheckpoint = item["carryLegacyCheckpoint"] === true;
+    if (carryLegacyCheckpoint && !installationId)
+      throw new Error(`${label}.carryLegacyCheckpoint requires installationId`);
+    if (key === "chattermost" && env[ENV.legacyChatterMost])
+      throw new Error(`${label}: a chattermost source without installationId conflicts with ${ENV.legacyChatterMost}`);
+    if (source.data === "chattermost" && env[ENV.legacyChatterMost] && carryLegacyCheckpoint)
+      throw new Error(`${label}: the plain chattermost checkpoint is in use by ${ENV.legacyChatterMost}`);
     const url = httpsUrl(`${label}.url`, text(item["url"], `${label}.url`, 2000));
+    // One export read under two sources would ingest its records twice, or under the wrong installation.
+    if (urls.has(url.href)) throw new Error(`${label}.url is configured for another source`);
+    urls.add(url.href);
     const audience = text(item["audience"], `${label}.audience`, 200);
+    // A token for one Agent server must never be good on another: an installation's source
+    // takes exactly that installation's audience.
+    if (installationId && audience !== `${source.data}@${installationId}`)
+      throw new Error(`${label}.audience must be ${source.data}@${installationId} for installation ${installationId}`);
     const scope =
       item["scope"] === undefined
         ? `${source.data}:audit:read`
@@ -158,8 +210,29 @@ export function readAuditExportConfig(
         ),
       };
     } else credentials = sharedCredentials();
-    return { source: source.data, url: url.href, audience, scope, credentials };
+    return {
+      source: source.data,
+      ...(installationId ? { installationId } : {}),
+      ...(carryLegacyCheckpoint ? { carryLegacyCheckpoint } : {}),
+      key, url: url.href, audience, scope, credentials,
+    };
   });
+  for (const source of sources) {
+    if (source.carryLegacyCheckpoint && sources.some((other) => other !== source && other.source === source.source))
+      throw new Error(`${ENV.sources}: carryLegacyCheckpoint requires exactly one ${source.source} source`);
+  }
+  return sources;
+}
+
+/**
+ * The audit sources to poll. Every poll asks this one function, so the list can change while the
+ * collector runs: today it is the configuration read at start, later Oathweave's list of linked
+ * installations.
+ */
+export type AuditSourceList = () => Promise<readonly AuditSourceConfig[]>;
+export function configuredAuditSources(sources: readonly AuditSourceConfig[] | null): AuditSourceList {
+  const list = Object.freeze([...(sources ?? [])]);
+  return async () => list;
 }
 
 /**
@@ -218,6 +291,8 @@ const productLabel: Record<HiveAuditProduct, string> = {
   ardentstudio: "ArdentStudio",
   embermend: "Embermend",
   proser: "Proser",
+  chattermost: "ChatterMost",
+  emberfold: "Emberfold",
 };
 
 const CREDENTIAL_TERMS = new Set([
@@ -311,8 +386,13 @@ function embermendSummary(record: HiveAuditRecord, signal: EmbermendSignal, node
     : `Embermend execution${id} on node ${nodeId} has an unknown effect and needs reconciliation`;
 }
 
-/** Map one HiveAuditRecord v1 to a Cindertrace event. */
-export function auditRecordEvent(record: HiveAuditRecord): SecurityFusionEvent {
+/**
+ * Map one HiveAuditRecord v1 to a Cindertrace event. `installationId` is the installation of the
+ * source the collector read it from, never a value from the record: it scopes the event ID and the
+ * source event ID, so the same record ID from two installations stays two events, and it is set as
+ * the `installationId` attribute. Without it the event is exactly what it was before installations.
+ */
+export function auditRecordEvent(record: HiveAuditRecord, installationId?: string): SecurityFusionEvent {
   const source = record.product;
   const subjectActorId = valid(agentActorIdSchema, record.subject?.actorId);
   const subjectAgentRef = valid(agentRefSchema, record.subject?.agentRef);
@@ -350,11 +430,16 @@ export function auditRecordEvent(record: HiveAuditRecord): SecurityFusionEvent {
     record.target?.type || record.target?.id
       ? ` on ${[record.target.type, record.target.id].filter(Boolean).join(" ")}`
       : "";
+  const sourceEventId = installationId ? `${installationId}:${record.id}` : record.id;
+  const summary = (signal && subjectNodeId
+    ? embermendSummary(record, signal, subjectNodeId)
+    : `${productLabel[source]} ${record.action} by ${record.actor.type} ${actorName}${target}` +
+      (record.outcome === "failure" ? " failed" : "")) + (installationId ? ` (installation ${installationId})` : "");
   return {
     schemaVersion: "1.0",
-    eventId: eventId(source, record.id),
+    eventId: eventId(checkpointKey(source, installationId), record.id),
     source,
-    sourceEventId: record.id,
+    sourceEventId,
     kind: `${source}.${record.action}`.slice(0, 160),
     observedAt: new Date(record.occurredAt).toISOString(),
     // A failed or unknown execution on a managed node is high, like a high finding.
@@ -362,14 +447,13 @@ export function auditRecordEvent(record: HiveAuditRecord): SecurityFusionEvent {
       ? "high"
       : findingSeverity(record) ?? auditSeverity(record.action, record.outcome),
     confidence: 0.9,
-    summary: signal && subjectNodeId
-      ? embermendSummary(record, signal, subjectNodeId)
-      : `${productLabel[source]} ${record.action} by ${record.actor.type} ${actorName}${target}` +
-        (record.outcome === "failure" ? " failed" : ""),
+    summary,
     entities,
     attributes: {
       auditSchema: "HiveAuditRecord/v1",
       product: source,
+      // Set by the collector from its source list; the record's own fields never reach it.
+      ...(installationId ? { installationId } : {}),
       action: record.action,
       outcome: record.outcome,
       actor: record.actor,
@@ -384,7 +468,7 @@ export function auditRecordEvent(record: HiveAuditRecord): SecurityFusionEvent {
       ...(executionId ? { executionId } : {}),
       details: record.details,
     },
-    evidence: [{ sourceLocator: record.id, mediaType: "application/json" }],
+    evidence: [{ sourceLocator: sourceEventId, mediaType: "application/json" }],
   };
 }
 
@@ -416,8 +500,11 @@ export async function pollAuditSource(options: {
 }): Promise<void> {
   const { config, tokens, request } = options;
   const stats = options.stats ?? { records: 0, pages: 0 };
-  const { source } = config;
-  let cursor = options.cursor;
+  // Errors name the product, and its installation when it has one.
+  const source = auditSourceLabel(config);
+  let cursor = auditStartCursor(config, options.cursor);
+  if (cursor !== options.cursor && cursor !== undefined) options.setCursor(cursor);
+  let gaps = 0;
   const maxPages = options.maxPages ?? AUDIT_EXPORT_MAX_PAGES_PER_POLL;
   for (let page = 0; page < maxPages; page++) {
     const url = new URL(config.url);
@@ -435,6 +522,19 @@ export async function pollAuditSource(options: {
       // The product refused a cached token: fetch a fresh one and retry once.
       tokens.invalidate(config.credentials, config.audience, config.scope);
     }
+    if (result!.response.status === 410 && gaps === 0) {
+      // Records before the checkpoint are gone (retention, or a restart of a product that keeps
+      // its audit in memory). Record the gap as an event, so it is seen in Cindertrace and not
+      // only in the product's log, and resume where the product says, once per poll.
+      gaps++;
+      const earliest = expiredCursor(result!.body, source);
+      if (!options.enqueue(auditGapEvent(config, cursor, earliest.cursor, earliest.reason)))
+        throw new Error(`${source} audit queue full; checkpoint held`);
+      cursor = earliest.cursor;
+      options.setCursor(cursor);
+      page--;
+      continue;
+    }
     if (!result!.response.ok)
       throw new Error(`${source} audit export returned ${result!.response.status}`);
     stats.pages++;
@@ -450,12 +550,12 @@ export async function pollAuditSource(options: {
         throw new Error(
           `${source} audit export record ${index} is not HiveAuditRecord v1 (${issuePaths(record.error)}); checkpoint held`,
         );
-      if (record.data.product !== source)
+      if (record.data.product !== config.source)
         throw new Error(`${source} audit export record ${index} names another product; checkpoint held`);
       // Safety net: a record repeated within one page is queued once.
       if (ids.has(record.data.id)) return [];
       ids.add(record.data.id);
-      return [auditRecordEvent(record.data)];
+      return [auditRecordEvent(record.data, config.installationId)];
     });
     for (const event of events)
       if (!options.enqueue(event)) throw new Error(`${source} audit queue full; checkpoint held`);
@@ -468,4 +568,118 @@ export async function pollAuditSource(options: {
     cursor = next;
     options.setCursor(next);
   }
+}
+
+/**
+ * Poll every installation of one product: each from its own cursor (`config.key`), side by side,
+ * so one failing installation never holds another. Stats add up across installations. When any
+ * failed, the poll fails after the others finished, naming each failure; a product with one
+ * source fails with that source's own error, exactly as before installations.
+ */
+export async function pollAuditProduct(options: {
+  configs: readonly AuditSourceConfig[];
+  tokens: OathweaveTokenCache;
+  cursors: Map<string, string>;
+  request: Request;
+  enqueue: (event: SecurityFusionEvent) => boolean;
+  pageLimit?: number;
+  maxPages?: number;
+  stats?: { records: number; pages: number };
+}): Promise<void> {
+  const stats = options.stats ?? { records: 0, pages: 0 };
+  carryPlainCheckpoint(options.configs, options.cursors);
+  const results = await Promise.allSettled(
+    options.configs.map((config) =>
+      pollAuditSource({
+        config,
+        tokens: options.tokens,
+        cursor: options.cursors.get(config.key),
+        setCursor: (cursor) => options.cursors.set(config.key, cursor),
+        request: options.request,
+        enqueue: options.enqueue,
+        ...(options.pageLimit !== undefined ? { pageLimit: options.pageLimit } : {}),
+        ...(options.maxPages !== undefined ? { maxPages: options.maxPages } : {}),
+        stats,
+      }),
+    ),
+  );
+  const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1)
+    throw new Error(failures.map((error) => (error instanceof Error ? error.message : String(error))).join("; "));
+}
+
+/**
+ * The cursor a source starts from. The older ChatterMost export (`CHATTERMOST_SECURITY_EXPORT_URL`)
+ * stored a bare sequence number under `chattermost`; ChatterMost's audit export reads the same
+ * sequence as its opaque cursor `{ i: <n> }`, so a switch from one export to the other resumes
+ * exactly where the older one stopped.
+ */
+export function auditStartCursor(config: Pick<AuditSourceConfig, "source">, cursor: string | undefined): string | undefined {
+  if (config.source === "chattermost" && cursor && /^\d{1,15}$/.test(cursor)) return encodeAuditCursor({ id: Number(cursor) });
+  return cursor;
+}
+
+/** The cursor to resume from in a 410 answer, and the product's reason when it gives one. */
+function expiredCursor(body: Uint8Array, source: string): { cursor: string; reason: string | undefined } {
+  const parsed = parseBoundedJson<{ earliest_available_cursor?: unknown; reason?: unknown }>(body, `${source} audit export`);
+  const cursor = parsed.earliest_available_cursor;
+  if (typeof cursor !== "string" || !/^[A-Za-z0-9._~:-]{1,512}$/.test(cursor))
+    throw new Error(`${source} audit export cursor expired without a cursor to resume from; checkpoint held`);
+  const reason = typeof parsed.reason === "string" && /^[a-z_]{1,32}$/.test(parsed.reason) ? parsed.reason : undefined;
+  return { cursor, reason };
+}
+
+/**
+ * An event for records a product's audit export lost before the collector read them. One per
+ * gap (its ID is derived from the two cursors), `low` when the product says it restarted (records
+ * kept in memory), `medium` otherwise.
+ */
+export function auditGapEvent(
+  config: Pick<AuditSourceConfig, "source" | "installationId">,
+  from: string | undefined,
+  resume: string,
+  reason: string | undefined,
+  now: Date = new Date(),
+): SecurityFusionEvent {
+  const key = checkpointKey(config.source, config.installationId);
+  const digest = createHash("sha256").update(`${from ?? ""}\n${resume}`).digest("hex").slice(0, 32);
+  const sourceEventId = `${key}:audit-gap:${digest}`;
+  return {
+    schemaVersion: "1.0",
+    eventId: eventId(key, `audit-gap:${digest}`),
+    source: config.source,
+    sourceEventId,
+    kind: `${config.source}.audit.export_gap`,
+    observedAt: now.toISOString(),
+    severity: reason === "restarted" ? "low" : "medium",
+    confidence: 1,
+    summary: `${productLabel[config.source]} audit records before the collector's checkpoint were lost` +
+      `${reason ? ` (${reason})` : ""}; collection resumed after the gap` +
+      (config.installationId ? ` (installation ${config.installationId})` : ""),
+    entities: [],
+    attributes: {
+      auditSchema: "HiveAuditRecord/v1",
+      product: config.source,
+      ...(config.installationId ? { installationId: config.installationId } : {}),
+      auditGap: true,
+      ...(reason ? { reason } : {}),
+    },
+    evidence: [{ sourceLocator: sourceEventId, mediaType: "application/json" }],
+  };
+}
+
+/**
+ * When a product's only source moves to an installation (the source gets an `installationId`), its
+ * checkpoint moves with it only at the operator's request. Exactly one source of the product
+ * must be configured, with an installation and no checkpoint of its own. Returns the key it
+ * carried the checkpoint to.
+ */
+export function carryPlainCheckpoint(configs: readonly AuditSourceConfig[], cursors: Map<string, string>): string | undefined {
+  const [only, ...others] = configs;
+  if (!only?.installationId || !only.carryLegacyCheckpoint || others.length > 0 || cursors.has(only.key)) return undefined;
+  const plain = cursors.get(only.source);
+  if (plain === undefined) return undefined;
+  cursors.set(only.key, plain);
+  return only.key;
 }

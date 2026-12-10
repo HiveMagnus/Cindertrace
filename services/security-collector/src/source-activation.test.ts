@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 let state: string | undefined;
 afterEach(() => {
   vi.clearAllTimers();
@@ -162,4 +162,77 @@ it("keeps reading UI sign-in records after a line from another sender", async ()
   expect(status.status).toBe("degraded");
   expect(status.error).toContain("1 UI audit line dropped");
   expect(errors.mock.calls.flat().join(" ")).toContain("UI audit: dropped 1 line");
+});
+
+describe("suite audit sources pulled from installations", () => {
+  async function start(allowed: string[], hosts: Record<string, number>) {
+    vi.resetModules();
+    vi.useFakeTimers();
+    state = mkdtempSync(join(tmpdir(), "cindertrace-installation-sources-"));
+    for (const name of Object.keys(process.env)) vi.stubEnv(name, undefined);
+    for (const [name, value] of Object.entries({
+      CINDERTRACE_API_URL: "https://api.example.com",
+      SECURITY_FUSION_INGEST_SECRET: "fixture-ingest-credential-".repeat(2),
+      SECURITY_FUSION_STATE_DIR: state,
+      SECURITY_COLLECTOR_AUDIT_OATHWEAVE_URL: "https://iam.example.com",
+      SECURITY_COLLECTOR_AUDIT_CLIENT_ID: "cindertrace-audit",
+      SECURITY_COLLECTOR_AUDIT_CLIENT_SECRET: "fixture-audit-client",
+      SECURITY_COLLECTOR_AUDIT_SOURCES_JSON: JSON.stringify([
+        { source: "chattermost", installationId: "srv-a", url: "https://chat-a.example.com/api/v1/audit/export", audience: "chattermost@srv-a" },
+        { source: "chattermost", installationId: "srv-b", url: "https://chat-b.example.com/api/v1/audit/export", audience: "chattermost@srv-b" },
+        { source: "emberfold", installationId: "srv-a", url: "https://fold-a.example.com/v1/audit/export", audience: "emberfold@srv-a" },
+      ]),
+    }))
+      vi.stubEnv(name, value);
+    const requests: string[] = [];
+    const reports: Array<{ sources: Array<{ source: string; status: string; error?: string }> }> = [];
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = new URL(input);
+        if (url.pathname.endsWith("/checkpoints"))
+          return Response.json({ success: true, allowedSources: allowed, data: {} });
+        if (url.pathname.endsWith("/source-status")) {
+          reports.push(JSON.parse(String(init?.body)));
+          return Response.json({ success: true }, { status: 202 });
+        }
+        if (url.pathname === "/api/v1/oauth/token")
+          return Response.json({ access_token: `token-${new URLSearchParams(String(init?.body)).get("audience")}`, expires_in: 900 });
+        if (url.host in hosts) {
+          requests.push(url.host);
+          const status = hosts[url.host]!;
+          return status === 200 ? Response.json({ data: [], nextCursor: null }) : Response.json({ error: "x" }, { status });
+        }
+        throw new Error(`Unexpected source request ${url.host}`);
+      }),
+    );
+    await import("./index.js");
+    return { requests, reports, errors };
+  }
+
+  it("reports one status per product and names the installation that failed", async () => {
+    const { requests, reports, errors } = await start(["chattermost", "emberfold"], {
+      "chat-a.example.com": 200,
+      "chat-b.example.com": 503,
+      "fold-a.example.com": 200,
+    });
+    await vi.waitFor(() => expect(reports.length).toBeGreaterThan(0));
+    expect(requests.sort()).toEqual(["chat-a.example.com", "chat-b.example.com", "fold-a.example.com"]);
+    expect(reports.at(-1)!.sources.filter((s) => ["chattermost", "emberfold"].includes(s.source)).sort((a, b) => a.source.localeCompare(b.source))).toEqual([
+      { source: "chattermost", status: "error", error: "chattermost (installation srv-b) audit export returned 503", poll: { records: 0, pages: 1 } },
+      { source: "emberfold", status: "healthy", poll: { records: 0, pages: 1 } },
+    ]);
+    expect(errors.mock.calls.flat().join(" ")).toContain(
+      "chattermost audit export poll failed: chattermost (installation srv-b) audit export returned 503",
+    );
+  });
+
+  it("stops before polling when an installation's product is outside the collector's admission", async () => {
+    const { requests, errors } = await start(["chattermost"], { "chat-a.example.com": 200, "chat-b.example.com": 200, "fold-a.example.com": 200 });
+    await vi.waitFor(() => expect(errors).toHaveBeenCalled());
+    expect(errors.mock.calls.flat().join(" ")).toContain("Configured source is outside this collector's admission: emberfold");
+    expect(requests).toEqual([]);
+  });
 });

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { labAssessmentSchema } from './lab.js';
+import { hiveAuditProductSchema } from './hive-audit.js';
 export * from './lab.js';
 export * from './hive-audit.js';
 
@@ -22,6 +23,7 @@ export const securityFusionSourceSchema = z.enum([
   'ardentstudio',
   'embermend',
   'proser',
+  'emberfold',
 ]);
 export const securityFusionSeveritySchema = z.enum(['info', 'low', 'medium', 'high', 'critical']);
 export const securityFusionEntityTypeSchema = z.enum(['user', 'host', 'device', 'ip', 'service', 'account', 'domain', 'agent']);
@@ -120,12 +122,36 @@ export const securityFusionEventSchema = z.object({
   })).max(16).default([]),
 });
 
+/**
+ * A checkpoint key: a source, or `<installationId>:<product>` for a suite audit product pulled
+ * from one installation (several installations of one product each keep their own cursor).
+ */
+export const securityFusionCheckpointKeySchema = z.string().regex(new RegExp(
+  `^(?:(?:${securityFusionSourceSchema.options.join('|')})|[a-z0-9][a-z0-9-]{0,63}:(?:${hiveAuditProductSchema.options.join('|')}))$`,
+));
+/** The source a checkpoint key belongs to, and its installation when it names one; undefined for anything else. */
+export function checkpointKeyParts(key: string): { source: SecurityFusionSource; installationId?: string } | undefined {
+  if (!securityFusionCheckpointKeySchema.safeParse(key).success) return undefined;
+  const at = key.lastIndexOf(':');
+  return at === -1
+    ? { source: key as SecurityFusionSource }
+    : { source: key.slice(at + 1) as SecurityFusionSource, installationId: key.slice(0, at) };
+}
+/** The checkpoint key of a source pulled from an installation; the source itself without one. */
+export function checkpointKey(source: SecurityFusionSource, installationId?: string): string {
+  return installationId ? `${installationId}:${source}` : source;
+}
+/** Most checkpoints one batch may carry. */
+export const SECURITY_FUSION_MAX_CHECKPOINTS = 512;
+
 export const securityFusionEventBatchSchema = z.object({
   schemaVersion: z.literal('1.0'),
   collectorId: z.string().min(1).max(160),
   sentAt: z.string().datetime({ offset: true }),
   events: z.array(securityFusionEventSchema).min(1).max(100),
-  checkpoints: z.partialRecord(securityFusionSourceSchema, z.string().max(2000)).optional(),
+  checkpoints: z.record(securityFusionCheckpointKeySchema, z.string().max(2000))
+    .refine((checkpoints) => Object.keys(checkpoints).length <= SECURITY_FUSION_MAX_CHECKPOINTS, 'too many checkpoints')
+    .optional(),
 });
 
 export const securityFusionSourceStatusSchema = z.enum([

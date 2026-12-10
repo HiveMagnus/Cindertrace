@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Rebuilds the suite container images with Node.js 26.15.0.
+- Suite audit collection adds ChatterMost and Emberfold (`chattermost` and `emberfold` audit sources; `emberfold` is a new event source) and can pull one product from several installations (suite v4 Agent servers): a source in `SECURITY_COLLECTOR_AUDIT_SOURCES_JSON` may name its `installationId`. Each installation keeps its own checkpoint under `<installationId>:<source>` and takes exactly the audience `<source>@<installationId>`; no two sources may share a URL. The collector stamps the installation on every event it reads, never trusting one a record claims, and a new installation reads from its own checkpoint. To carry a plain checkpoint during an in-place conversion of the same feed, opt in with `carryLegacyCheckpoint: true`. A `410` with `earliest_available_cursor` becomes a `<product>.audit.export_gap` event and collection resumes after the gap. Switching from the older ChatterMost export to the audit export resumes from its numeric checkpoint; use only one of the two. Sources without `installationId` behave exactly as before, and their stored checkpoints keep working. No migration: installation checkpoints are rows of the existing source state table, left out of source lists. Upgrade the API before a collector that uses `installationId`; an older API refuses those checkpoint keys. See [integrations](docs/INTEGRATIONS.md#several-installations-of-one-product).
 
 ## [0.13.1] - 2026-12-04
 
