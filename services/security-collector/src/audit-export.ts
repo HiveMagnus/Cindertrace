@@ -50,6 +50,8 @@ export interface AuditSourceConfig {
    * sets it. Absent for a source configured without one, which behaves exactly as before.
    */
   installationId?: string;
+  /** The operator confirmed that this is the same feed that used the plain product checkpoint. */
+  carryLegacyCheckpoint?: true;
   /** The checkpoint and deduplication key: `<installationId>:<source>`, or the source alone. */
   key: string;
   url: string;
@@ -148,7 +150,7 @@ export function readAuditExportConfig(
   };
   const seen = new Set<string>();
   const urls = new Set<string>();
-  return parsed.map((entry, index) => {
+  const sources = parsed.map((entry, index): AuditSourceConfig => {
     const label = `${ENV.sources}[${index}]`;
     if (!entry || typeof entry !== "object" || Array.isArray(entry))
       throw new Error(`${label} must be an object`);
@@ -172,8 +174,15 @@ export function readAuditExportConfig(
     seen.add(key);
     // The older ChatterMost export keeps its cursor under `chattermost`: an audit source of the
     // same key would share it. One of the two, or give the audit source its installation.
+    if (item["carryLegacyCheckpoint"] !== undefined && typeof item["carryLegacyCheckpoint"] !== "boolean")
+      throw new Error(`${label}.carryLegacyCheckpoint must be a boolean`);
+    const carryLegacyCheckpoint = item["carryLegacyCheckpoint"] === true;
+    if (carryLegacyCheckpoint && !installationId)
+      throw new Error(`${label}.carryLegacyCheckpoint requires installationId`);
     if (key === "chattermost" && env[ENV.legacyChatterMost])
       throw new Error(`${label}: a chattermost source without installationId conflicts with ${ENV.legacyChatterMost}`);
+    if (source.data === "chattermost" && env[ENV.legacyChatterMost] && carryLegacyCheckpoint)
+      throw new Error(`${label}: the plain chattermost checkpoint is in use by ${ENV.legacyChatterMost}`);
     const url = httpsUrl(`${label}.url`, text(item["url"], `${label}.url`, 2000));
     // One export read under two sources would ingest its records twice, or under the wrong installation.
     if (urls.has(url.href)) throw new Error(`${label}.url is configured for another source`);
@@ -201,8 +210,18 @@ export function readAuditExportConfig(
         ),
       };
     } else credentials = sharedCredentials();
-    return { source: source.data, ...(installationId ? { installationId } : {}), key, url: url.href, audience, scope, credentials };
+    return {
+      source: source.data,
+      ...(installationId ? { installationId } : {}),
+      ...(carryLegacyCheckpoint ? { carryLegacyCheckpoint } : {}),
+      key, url: url.href, audience, scope, credentials,
+    };
   });
+  for (const source of sources) {
+    if (source.carryLegacyCheckpoint && sources.some((other) => other !== source && other.source === source.source))
+      throw new Error(`${ENV.sources}: carryLegacyCheckpoint requires exactly one ${source.source} source`);
+  }
+  return sources;
 }
 
 /**
@@ -652,13 +671,13 @@ export function auditGapEvent(
 
 /**
  * When a product's only source moves to an installation (the source gets an `installationId`), its
- * checkpoint moves with it, so retained history is not read again as new events. Only when it is
- * unambiguous: exactly one source of the product, with an installation and no checkpoint of its
- * own, and a checkpoint under the product's plain name. Returns the key it carried the checkpoint to.
+ * checkpoint moves with it only at the operator's request. Exactly one source of the product
+ * must be configured, with an installation and no checkpoint of its own. Returns the key it
+ * carried the checkpoint to.
  */
 export function carryPlainCheckpoint(configs: readonly AuditSourceConfig[], cursors: Map<string, string>): string | undefined {
   const [only, ...others] = configs;
-  if (!only?.installationId || others.length > 0 || cursors.has(only.key)) return undefined;
+  if (!only?.installationId || !only.carryLegacyCheckpoint || others.length > 0 || cursors.has(only.key)) return undefined;
   const plain = cursors.get(only.source);
   if (plain === undefined) return undefined;
   cursors.set(only.key, plain);

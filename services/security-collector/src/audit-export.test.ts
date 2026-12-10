@@ -763,19 +763,22 @@ describe("switching exports and installations", () => {
     expect(auditStartCursor({ source: "hivemem" }, "1234")).toBe("1234");
   });
 
-  it("carries a product's checkpoint to its only source when that source moves to an installation", () => {
-    const at = (installationId?: string): AuditSourceConfig => ({
+  it("carries a plain checkpoint only for an explicit migration of the sole source", () => {
+    const at = (installationId?: string, carryLegacyCheckpoint?: true): AuditSourceConfig => ({
       ...config,
       ...(installationId ? { installationId, key: `${installationId}:hivemem`, audience: `hivemem@${installationId}` } : {}),
+      ...(carryLegacyCheckpoint ? { carryLegacyCheckpoint } : {}),
     });
     const cursors = new Map([["hivemem", "c9"]]);
-    expect(carryPlainCheckpoint([at("srv-a")], cursors)).toBe("srv-a:hivemem");
+    expect(carryPlainCheckpoint([at("srv-a")], cursors)).toBeUndefined();
+    expect(Object.fromEntries(cursors)).toEqual({ hivemem: "c9" });
+    expect(carryPlainCheckpoint([at("srv-a", true)], cursors)).toBe("srv-a:hivemem");
     expect(Object.fromEntries(cursors)).toEqual({ hivemem: "c9", "srv-a:hivemem": "c9" });
     // Never over a checkpoint of its own, never when it is unclear which installation it was.
-    expect(carryPlainCheckpoint([at("srv-a")], new Map([["hivemem", "c9"], ["srv-a:hivemem", "c3"]]))).toBeUndefined();
+    expect(carryPlainCheckpoint([at("srv-a", true)], new Map([["hivemem", "c9"], ["srv-a:hivemem", "c3"]]))).toBeUndefined();
     const two = new Map([["hivemem", "c9"]]);
-    expect(carryPlainCheckpoint([at("srv-a"), at("srv-b")], two)).toBeUndefined();
-    expect(carryPlainCheckpoint([at(), at("srv-a")], two)).toBeUndefined();
+    expect(carryPlainCheckpoint([at("srv-a", true), at("srv-b")], two)).toBeUndefined();
+    expect(carryPlainCheckpoint([at(), at("srv-a", true)], two)).toBeUndefined();
     expect(carryPlainCheckpoint([at()], two)).toBeUndefined();
     expect(Object.fromEntries(two)).toEqual({ hivemem: "c9" });
   });

@@ -76,7 +76,7 @@ it('keeps plain checkpoint keys valid and adds installation keys beside them', (
   expect(batch({ 'srv-a:netflow': 'c1' })).toBe(false);
 });
 
-it('resumes after the older ChatterMost export, and moves a checkpoint to the installation its only source moved to', async () => {
+it('resumes the older ChatterMost export and requires opt-in to carry its checkpoint to an installation', async () => {
   const asked: Array<[string, string | null]> = [];
   const request = async (input: string | URL) => {
     const url = new URL(input);
@@ -98,12 +98,33 @@ it('resumes after the older ChatterMost export, and moves a checkpoint to the in
   expect(asked).toEqual([['chat.example.com', encoded]]);
   expect(cursors.get('chattermost')).toBe(encoded);
 
-  // The same product's only source now names its installation: it continues from the plain checkpoint.
+  // A replacement installation is free to start at the beginning of its own feed.
+  asked.length = 0;
+  const replacement = readAuditExportConfig(auditEnv([
+    { source: 'chattermost', installationId: 'srv-b', url: 'https://srv-b.example.com/api/v1/audit/export', audience: 'chattermost@srv-b' },
+  ]))!;
+  await pollAuditProduct({ configs: replacement, tokens, cursors, request, enqueue: () => true });
+  expect(asked).toEqual([['srv-b.example.com', null]]);
+  expect(cursors.has('srv-b:chattermost')).toBe(false);
+
+  // The operator confirms an in-place conversion of the same feed.
   asked.length = 0;
   const moved = readAuditExportConfig(auditEnv([
-    { source: 'chattermost', installationId: 'srv-a', url: 'https://chat.example.com/api/v1/audit/export', audience: 'chattermost@srv-a' },
+    { source: 'chattermost', installationId: 'srv-a', carryLegacyCheckpoint: true, url: 'https://chat.example.com/api/v1/audit/export', audience: 'chattermost@srv-a' },
   ]))!;
   await pollAuditProduct({ configs: moved, tokens, cursors, request, enqueue: () => true });
   expect(asked).toEqual([['chat.example.com', encoded]]);
   expect(cursors.get('srv-a:chattermost')).toBe(encoded);
+});
+
+it('rejects checkpoint migration when another export uses the plain checkpoint', () => {
+  const moving = { source: 'chattermost', installationId: 'srv-a', carryLegacyCheckpoint: true, url: 'https://chat.example.com/api/v1/audit/export', audience: 'chattermost@srv-a' };
+  expect(() => readAuditExportConfig({
+    ...auditEnv([moving]),
+    CHATTERMOST_SECURITY_EXPORT_URL: 'https://legacy.example.com/api/v4/security/events',
+  })).toThrow(/plain chattermost checkpoint is in use/);
+  expect(() => readAuditExportConfig(auditEnv([
+    moving,
+    { source: 'chattermost', url: 'https://legacy.example.com/api/v1/audit/export', audience: 'chattermost' },
+  ]))).toThrow(/requires exactly one chattermost source/);
 });

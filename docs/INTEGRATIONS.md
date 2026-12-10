@@ -148,13 +148,12 @@ carries about its installation is never used. A source without `installationId`
 behaves exactly as before: its checkpoint key, event IDs and stored checkpoint
 are the source name, so existing checkpoints keep working.
 
-When a product's only source gets an `installationId` (a v3 installation
-converted to v4), its checkpoint moves with it, so history is not read again.
-This happens only when it is unambiguous: one source of that product, with an
-installation and no checkpoint of its own. If you add several installations of
-a product at once, the plain checkpoint stays where it is, and each
-installation reads its retained history from the start, as new events. To
-avoid that, add the converted installation first and let it poll once.
+An installation with no checkpoint reads its retained history from the beginning.
+When converting the same feed from v3 to v4, set `carryLegacyCheckpoint: true`
+on the source to reuse its plain product checkpoint. Configure that source with
+its `installationId` as the only source of its product, and stop any older
+ChatterMost export before enabling the option. An existing installation checkpoint
+takes precedence. Remove the option before adding another source of that product.
 
 The installations of one product poll side by side, each from its own checkpoint,
 and report as one source: if any fails the source is `error`, and the error and
