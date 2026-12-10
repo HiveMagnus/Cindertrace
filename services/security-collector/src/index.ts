@@ -29,6 +29,7 @@ import type {
   SecurityFusionSourceStatus,
 } from "@cindertrace/contracts";
 import { securityFusionSourceSchema } from "@cindertrace/contracts";
+import { createCaFetch } from "@hivemagnus/hive-common/registry";
 import {
   aggregateUnifiLokiEvents,
   externalEvent,
@@ -56,6 +57,7 @@ import {
   readAuditExportConfig,
   type AuditSourceConfig,
 } from "./audit-export.js";
+import { linkedAuditDiscovery } from "./linked-audit-sources.js";
 
 const runtimeConfig = readSecurityCollectorRuntimeConfig();
 const udpConfig = readUdpListenerConfig(process.env, runtimeConfig.maxQueueEvents);
@@ -64,9 +66,11 @@ const quietPolicy = readQuietSourcePolicy(
   process.env,
   securityFusionSourceSchema.options,
 );
-const auditSources = readAuditExportConfig();
-// Every poll asks this one function for the audit sources (later: Oathweave's linked installations).
-const listAuditSources = configuredAuditSources(auditSources);
+const auditSources = readAuditExportConfig() ?? [];
+const listConfiguredAuditSources = configuredAuditSources(auditSources);
+const linkedAudit = linkedAuditDiscovery(auditSources);
+const staticAuditProducts = new Set<SecurityFusionSource>(auditSources.map(({ source }) => source));
+if (process.env["CHATTERMOST_SECURITY_EXPORT_URL"]) staticAuditProducts.add("chattermost");
 const controlUrl = (
   process.env["CINDERTRACE_API_URL"] ??
   process.env["CONTROL_API_URL"] ??
@@ -157,10 +161,11 @@ function recordDisplacedEvents(events: readonly SecurityFusionEvent[]): void {
   }
 }
 
-function request(input: string | URL, init: RequestInit = {}) {
+function request(input: string | URL, init: RequestInit = {}, fetchImpl?: typeof fetch) {
   return boundedFetch(input, init, {
     timeoutMs: runtimeConfig.httpTimeoutMs,
     maxResponseBytes: runtimeConfig.maxResponseBytes,
+    ...(fetchImpl ? { fetchImpl } : {}),
   });
 }
 
@@ -297,6 +302,8 @@ async function hydrateCheckpoints(): Promise<void> {
     data?: Record<string, string | null>;
     allowedSources?: unknown;
   }>(rawBody, "checkpoint hydration");
+  if (linkedAudit && body.allowedSources === undefined)
+    throw new Error("Linked audit discovery requires Cindertrace source admission");
   if (body.allowedSources !== undefined) {
     admittedSources = new Set(
       securityFusionSourceSchema.array().min(1).parse(body.allowedSources),
@@ -306,6 +313,10 @@ async function hydrateCheckpoints(): Promise<void> {
         throw new Error(
           `Configured source is outside this collector's admission: ${source}`,
         );
+    for (const source of linkedAudit?.products ?? []) {
+      if (!admittedSources.has(source))
+        throw new Error(`Linked audit product is outside this collector's admission: ${source}`);
+    }
   }
   for (const [source, checkpoint] of Object.entries(body.data ?? {})) {
     if (checkpoint) {
@@ -725,14 +736,14 @@ setSourceStatus(
     ? "configured"
     : "unconfigured",
 );
-for (const { source } of auditSources ?? [])
-  setSourceStatus(source, "configured");
 setSourceStatus(
   "chattermost",
   process.env["CHATTERMOST_SECURITY_EXPORT_URL"]
     ? "configured"
     : "unconfigured",
 );
+for (const { source } of auditSources)
+  setSourceStatus(source, "configured");
 
 async function pollSources(): Promise<void> {
   const work: Promise<void>[] = [];
@@ -783,8 +794,17 @@ async function pollSources(): Promise<void> {
   }
   // Each product polls independently; one failing source never holds the others. The
   // installations of one product (one source each) are polled together, each from its own cursor.
+  const discovered = await linkedAudit?.list().catch(() => null);
+  if (discovered === null) console.error("Agent server audit discovery failed; linked polls are held");
+  for (const source of linkedAudit?.products ?? []) {
+    if (staticAuditProducts.has(source) || discovered?.some((config) => config.source === source)) continue;
+    pollStats.delete(source);
+    if (discovered !== null) setSourceStatus(source, "unconfigured");
+  }
   const products = new Map<SecurityFusionSource, AuditSourceConfig[]>();
-  for (const config of await listAuditSources()) {
+  const configured = [...await listConfiguredAuditSources(), ...(discovered ?? [])];
+  auditTokens.retain(configured);
+  for (const config of configured) {
     if (!sourceHealth.has(config.source)) setSourceStatus(config.source, "configured");
     const configs = products.get(config.source);
     if (configs) configs.push(config);
@@ -800,6 +820,10 @@ async function pollSources(): Promise<void> {
           tokens: auditTokens,
           cursors,
           request,
+          linkedRequest: (ca) => {
+            const fetchImpl = createCaFetch({ ca, timeoutMs: 0 });
+            return (url, init) => request(url, init, fetchImpl);
+          },
           enqueue,
           stats,
         }),
@@ -807,6 +831,11 @@ async function pollSources(): Promise<void> {
     );
   }
   await Promise.all(work);
+  if (discovered === null) {
+    for (const source of linkedAudit?.products ?? []) {
+      setSourceStatus(source, "error", "Agent server audit discovery failed");
+    }
+  }
   await reportSourceStatus().catch((error: unknown) => {
     console.error(
       `source status report failed: ${error instanceof Error ? error.message : String(error)}`,

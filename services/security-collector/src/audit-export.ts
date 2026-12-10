@@ -58,6 +58,8 @@ export interface AuditSourceConfig {
   audience: string;
   scope: string;
   credentials: ClientCredentials;
+  /** CA recorded with the approved link. Configured legacy sources use normal system trust. */
+  ca?: string;
 }
 
 /** How logs and errors name a source: the product, and its installation when it has one. */
@@ -70,6 +72,7 @@ export const AUDIT_EXPORT_MAX_PAGES_PER_POLL = 25;
 const ENV = {
   legacyChatterMost: "CHATTERMOST_SECURITY_EXPORT_URL",
   sources: "SECURITY_COLLECTOR_AUDIT_SOURCES_JSON",
+  linkedProducts: "SECURITY_COLLECTOR_AUDIT_LINKED_PRODUCTS",
   oathweaveUrl: "SECURITY_COLLECTOR_AUDIT_OATHWEAVE_URL",
   clientId: "SECURITY_COLLECTOR_AUDIT_CLIENT_ID",
   clientSecret: "SECURITY_COLLECTOR_AUDIT_CLIENT_SECRET",
@@ -103,6 +106,27 @@ export function oathweaveTokenUrl(base: string): string {
   return `${trimmed.endsWith("/api/v1") ? trimmed : `${trimmed}/api/v1`}/oauth/token`;
 }
 
+function auditClientSecret(file: string | undefined, inline: string | undefined, label: string, readFile: (path: string) => string): string {
+  if (file && inline)
+    throw new Error(`${label}: set the client secret or its file, not both`);
+  const secret = file ? readFile(file).trim() : inline?.trim();
+  if (!secret) throw new Error(`${label}: the Oathweave client secret is missing`);
+  return secret;
+}
+
+export function readSharedAuditCredentials(
+  env: NodeJS.ProcessEnv,
+  readFile: (path: string) => string = (path) => readFileSync(path, "utf8"),
+): ClientCredentials {
+  const base = env[ENV.oathweaveUrl];
+  if (!base) throw new Error(`${ENV.oathweaveUrl} is required for audit export`);
+  return {
+    tokenUrl: oathweaveTokenUrl(base),
+    clientId: text(env[ENV.clientId], ENV.clientId, 200),
+    clientSecret: auditClientSecret(env[ENV.clientSecretFile], env[ENV.clientSecret], ENV.clientId, readFile),
+  };
+}
+
 /**
  * Read `SECURITY_COLLECTOR_AUDIT_SOURCES_JSON` and the Oathweave client
  * settings. Returns null when no audit source is configured. Each source may
@@ -117,7 +141,7 @@ export function readAuditExportConfig(
 ): AuditSourceConfig[] | null {
   const raw = env[ENV.sources]?.trim();
   if (!raw) {
-    if (env[ENV.clientSecret] || env[ENV.clientSecretFile])
+    if (!env[ENV.linkedProducts] && (env[ENV.clientSecret] || env[ENV.clientSecretFile]))
       throw new Error(`Audit export credentials require ${ENV.sources}`);
     return null;
   }
@@ -129,25 +153,8 @@ export function readAuditExportConfig(
   }
   if (!Array.isArray(parsed) || parsed.length === 0)
     throw new Error(`${ENV.sources} must be a non-empty JSON array`);
-  const secretFrom = (file: string | undefined, inline: string | undefined, label: string) => {
-    if (file && inline)
-      throw new Error(`${label}: set the client secret or its file, not both`);
-    const secret = file ? readFile(file).trim() : inline?.trim();
-    if (!secret) throw new Error(`${label}: the Oathweave client secret is missing`);
-    return secret;
-  };
   let shared: ClientCredentials | null = null;
-  const sharedCredentials = (): ClientCredentials => {
-    if (shared) return shared;
-    const base = env[ENV.oathweaveUrl];
-    if (!base) throw new Error(`${ENV.oathweaveUrl} is required for audit export`);
-    shared = {
-      tokenUrl: oathweaveTokenUrl(base),
-      clientId: text(env[ENV.clientId], ENV.clientId, 200),
-      clientSecret: secretFrom(env[ENV.clientSecretFile], env[ENV.clientSecret], ENV.clientId),
-    };
-    return shared;
-  };
+  const sharedCredentials = (): ClientCredentials => shared ??= readSharedAuditCredentials(env, readFile);
   const seen = new Set<string>();
   const urls = new Set<string>();
   const sources = parsed.map((entry, index): AuditSourceConfig => {
@@ -203,10 +210,11 @@ export function readAuditExportConfig(
       credentials = {
         tokenUrl: oathweaveTokenUrl(base),
         clientId: text(item["clientId"], `${label}.clientId`, 200),
-        clientSecret: secretFrom(
+        clientSecret: auditClientSecret(
           text(item["clientSecretFile"], `${label}.clientSecretFile`, 1000),
           undefined,
           label,
+          readFile,
         ),
       };
     } else credentials = sharedCredentials();
@@ -254,8 +262,12 @@ export class OathweaveTokenCache {
     } = {},
   ) {}
 
+  #key(credentials: ClientCredentials, audience: string, scope: string): string {
+    return JSON.stringify([credentials.tokenUrl, credentials.clientId, audience, scope]);
+  }
+
   #provider(credentials: ClientCredentials, audience: string, scope: string): ServiceTokenProvider {
-    const key = JSON.stringify([credentials.tokenUrl, credentials.clientId, audience, scope]);
+    const key = this.#key(credentials, audience, scope);
     let provider = this.#providers.get(key);
     if (!provider) {
       provider = collectorTokenProvider(
@@ -280,6 +292,11 @@ export class OathweaveTokenCache {
 
   public invalidate(credentials: ClientCredentials, audience: string, scope: string): void {
     this.#provider(credentials, audience, scope).invalidate();
+  }
+
+  public retain(sources: readonly AuditSourceConfig[]): void {
+    const retained = new Set(sources.map(({ credentials, audience, scope }) => this.#key(credentials, audience, scope)));
+    for (const key of this.#providers.keys()) if (!retained.has(key)) this.#providers.delete(key);
   }
 }
 
@@ -581,6 +598,7 @@ export async function pollAuditProduct(options: {
   tokens: OathweaveTokenCache;
   cursors: Map<string, string>;
   request: Request;
+  linkedRequest?: (ca: string) => Request;
   enqueue: (event: SecurityFusionEvent) => boolean;
   pageLimit?: number;
   maxPages?: number;
@@ -589,19 +607,20 @@ export async function pollAuditProduct(options: {
   const stats = options.stats ?? { records: 0, pages: 0 };
   carryPlainCheckpoint(options.configs, options.cursors);
   const results = await Promise.allSettled(
-    options.configs.map((config) =>
-      pollAuditSource({
+    options.configs.map(async (config) => {
+      if (config.ca && !options.linkedRequest) throw new Error("Linked audit source requires pinned TLS");
+      await pollAuditSource({
         config,
         tokens: options.tokens,
         cursor: options.cursors.get(config.key),
         setCursor: (cursor) => options.cursors.set(config.key, cursor),
-        request: options.request,
+        request: config.ca && options.linkedRequest ? options.linkedRequest(config.ca) : options.request,
         enqueue: options.enqueue,
         ...(options.pageLimit !== undefined ? { pageLimit: options.pageLimit } : {}),
         ...(options.maxPages !== undefined ? { maxPages: options.maxPages } : {}),
         stats,
-      }),
-    ),
+      });
+    }),
   );
   const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
   if (failures.length === 1) throw failures[0];

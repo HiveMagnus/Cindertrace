@@ -120,6 +120,14 @@ lifetime, at most a minute early) and are refreshed once when a product answers 
 
 ### Several installations of one product
 
+On Hive 4 Ops, set `SECURITY_COLLECTOR_AUDIT_LINKED_PRODUCTS` to the comma-separated product
+names the collector may discover (`hivemem`, `hiveskills`, `chattermost`, `emberfold`).
+Give the shared audit client the `oathweave` audience with `iam:installations:read`, and an
+audit grant for each selected product and Agent server. The collector reads fresh active links
+each poll, uses the CA in each link, and keeps the existing per-installation checkpoint when the
+link's origin changes. If discovery fails, configured sources continue and discovered polls wait
+for a new directory snapshot.
+
 A suite v4 tenant runs one Ops server and several Agent servers, each with its own
 HiveMem, HiveSkills, ChatterMost and Emberfold. Give each such source an
 `installationId`, the installation's ID as Oathweave lists it (1 to 64 lowercase
