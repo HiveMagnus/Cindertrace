@@ -1,6 +1,6 @@
-ARG RUNTIME_IMAGE=ghcr.io/hivemagnus/hive-node-runtime:26.13.1-2@sha256:af8ed6db09326ad4126e3df777c35b528c916ba1b1c1c7cdeed79fb3f7de39df
+ARG RUNTIME_IMAGE=ghcr.io/hivemagnus/hive-node-runtime:26.15.0-1@sha256:c552e2e4c18ebaffe176d2baf6e1fc8165b8e327161f5595949b374f764b10c5
 # Build on the runtime image's Node major, so native modules and the bundle match what runs.
-FROM node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS build
+FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS build
 WORKDIR /build
 COPY package.json package-lock.json ./
 COPY services/security-fusion/package.json services/security-fusion/package.json

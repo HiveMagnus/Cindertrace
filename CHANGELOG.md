@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Rebuilds the suite container images with Node.js 26.15.0.
+
 ## [0.13.1] - 2026-12-04
 
 - Retention processes expired events, evidence and cases in bounded batches. Each event batch commits its deletion receipt with the deletion so a retry resumes from remaining rows.

@@ -1,0 +1,27 @@
+name: Rebuild runtime images
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rebuild-runtime-images
+  cancel-in-progress: false
+
+jobs:
+  gates:
+    uses: ./.github/workflows/ci.yml
+  images:
+    needs: gates
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    uses: HiveMagnus/Hive/.github/workflows/product-runtime-rebuild.yml@2af84decf0098276aba3c424e6ade8c453a7ba9a
+    with:
+      node-version: '26.15.0'
+      images: >-
+        [{"name":"cindertrace","version":"0.13.1","file":"Dockerfile"}]
