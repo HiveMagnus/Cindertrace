@@ -1,6 +1,6 @@
 {
   "name": "@cindertrace/collector",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -17,7 +17,7 @@
     "vitest": "4.1.12"
   },
   "dependencies": {
-    "@cindertrace/contracts": "0.13.1",
+    "@cindertrace/contracts": "0.14.0",
     "@hivemagnus/hive-common": "^0.13.0"
   },
   "license": "Apache-2.0",

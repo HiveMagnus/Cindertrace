@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-11
+
 - Discover audit feeds from approved Hive 4 Agent servers. The collector uses each link's
   certificate authority and scoped audience, and preserves its per-installation checkpoint.
 
