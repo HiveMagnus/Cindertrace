@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { OathweaveTokenCache, pollAuditProduct, readAuditExportConfig } from "./audit-export.js";
-import { discoverAuditSources, linkedAuditDiscovery } from "./linked-audit-sources.js";
+import { discoverAuditSources, linkedAuditDiscovery, pollDirectory } from "./linked-audit-sources.js";
 
 const credentials = {
   tokenUrl: "https://ops.example.com/api/v1/oauth/token",
@@ -17,21 +17,30 @@ const second = {
 };
 
 describe("linked audit discovery", () => {
+  it("holds linked polls on startup failure and reads the live directory again on recovery", async () => {
+    const list = vi.fn().mockImplementationOnce(() => { throw new Error("directory unavailable"); })
+      .mockRejectedValueOnce(new Error("timeout")).mockResolvedValueOnce([]);
+    expect(await pollDirectory({ list })).toBeNull();
+    expect(await pollDirectory({ list })).toBeNull();
+    expect(await pollDirectory({ list })).toEqual([]);
+    expect(await pollDirectory(null)).toEqual([]);
+  });
+
   it("uses the active directory, per-server CA, audience and stable checkpoint key", async () => {
     const list = vi.fn().mockResolvedValue([first, second]);
     const sources = await discoverAuditSources({ list }, ["hivemem", "chattermost"], credentials, []);
     expect(list).toHaveBeenCalledWith({ status: "active" });
     expect(sources).toEqual([
-      { source: "hivemem", installationId: "agents-one", key: "agents-one:hivemem", url: "https://one.example.com/api/hivemem/v1/audit/export",
+      { source: "hivemem", installationId: "agents-one", key: "agents-one:hivemem", url: "https://one.example.com/api/hivemem/audit/export",
         audience: "hivemem@agents-one", scope: "hivemem:audit:read", credentials, ca: first.ca },
       { source: "chattermost", installationId: "agents-one", key: "agents-one:chattermost", url: "https://one.example.com/api/chattermost/api/v1/audit/export",
         audience: "chattermost@agents-one", scope: "chattermost:audit:read", credentials, ca: first.ca },
-      { source: "hivemem", installationId: "agents-two", key: "agents-two:hivemem", url: "https://two.example.com/api/hivemem/v1/audit/export",
+      { source: "hivemem", installationId: "agents-two", key: "agents-two:hivemem", url: "https://two.example.com/api/hivemem/audit/export",
         audience: "hivemem@agents-two", scope: "hivemem:audit:read", credentials, ca: second.ca },
     ]);
     list.mockResolvedValue([{ ...first, status: "suspended" }, { ...second, origin: "https://new.example.com", ca: "rotated-fixture-ca" }]);
     await expect(discoverAuditSources({ list }, ["hivemem", "chattermost"], credentials, [])).resolves.toEqual([
-      { ...sources[2], url: "https://new.example.com/api/hivemem/v1/audit/export", ca: "rotated-fixture-ca" },
+      { ...sources[2], url: "https://new.example.com/api/hivemem/audit/export", ca: "rotated-fixture-ca" },
     ]);
   });
 
