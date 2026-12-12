@@ -58,10 +58,11 @@ Releases from 0.2.0 on are published as the container image
 `linux/amd64` and `linux/arm64` with a build provenance attestation. Each
 [GitHub release](https://github.com/HiveMagnus/Cindertrace/releases) records the source
 commit, source tree and image digest; it has no downloadable assets. The Compose stack
-above builds the image locally from your checkout. In a Hive installation, the suite's
-`full` profile installs the published image through `hive.sh`, the
-[Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite), with its own
-ingress and HiveXUI. Native (systemd) installations are no longer supported; only the
+above builds the image locally from your checkout. In Hive 4, Cindertrace is an optional
+component of the Ops server: `./hive.sh add cindertrace` installs the published image through
+`hive.sh`, the [Hive suite controller](https://github.com/HiveMagnus/Hive#install-the-suite),
+behind the Ops server's ingress and HiveXUI. (A Hive 3 suite installed it with the `full`
+profile.) Native (systemd) installations are no longer supported; only the
 0.1.0 release has a native runtime archive.
 
 For subsequent Compose releases, select a reviewed commit and run:

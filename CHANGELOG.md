@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The README says how Hive 4 installs Cindertrace: as an optional Ops component, with
+  `./hive.sh add cindertrace`, not through the Hive 3 `full` profile.
+
 ## [0.14.0] - 2026-12-11
 
 - Discover audit feeds from approved Hive 4 Agent servers. The collector uses each link's
