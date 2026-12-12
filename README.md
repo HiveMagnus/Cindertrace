@@ -37,15 +37,9 @@ HiveXUI instead; see [upgrading](docs/UPGRADING.md#from-07x-to-080) for 0.7.x in
 
 ## Install
 
-Requirements: Node.js 24.22.3+ on the 24.x line or 26.13.1+ on the 26.x line, npm, OpenSSL, and Docker
-with Compose. From a clean checkout of a release tag, for example
-`git clone --branch v0.14.1 https://github.com/HiveMagnus/Cindertrace.git cindertrace`:
-
-```sh
-npm ci
-npm run init
-docker compose up --build -d
-```
+Use Node.js 24.22.3+ on the 24.x line or 26.13.1+ on the 26.x line, npm,
+OpenSSL and Docker with Compose. Check out a [published release tag](https://github.com/HiveMagnus/Cindertrace/releases)
+and run the three commands above in that checkout.
 
 This stack runs the API (port 4101 inside the Compose network), PostgreSQL, Redis,
 HiveXUI (the pinned `ghcr.io/cheftaco/hivexui` image, static files only) and a small
