@@ -4,7 +4,8 @@ import { type AuditSourceConfig, type ClientCredentials, readSharedAuditCredenti
 import { collectorTokenProvider } from "./service-tokens.js";
 
 const exportPaths = {
-  hivemem: "/api/hivemem/v1/audit/export",
+  // Hive ingress adds /v1 after stripping the HiveMem prefix.
+  hivemem: "/api/hivemem/audit/export",
   hiveskills: "/api/hiveskills/v1/audit/export",
   chattermost: "/api/chattermost/api/v1/audit/export",
   emberfold: "/api/emberfold/v1/audit/export",
@@ -58,4 +59,15 @@ export function linkedAuditDiscovery(configured: readonly AuditSourceConfig[], e
   );
   const directory = createInstallationDirectory({ baseUrl: credentials.tokenUrl.replace(/\/oauth\/token$/, ""), token: tokens.token });
   return { products, list: () => discoverAuditSources(directory, products, credentials, configured) };
+}
+
+// An unavailable directory must never abort an external poll or reuse a stale
+// Agent list. Return a distinct failure so the caller can report degraded health.
+export async function pollDirectory(discovery: Pick<NonNullable<ReturnType<typeof linkedAuditDiscovery>>, "list"> | null) {
+  if (!discovery) return [];
+  try {
+    return await discovery.list();
+  } catch {
+    return null;
+  }
 }

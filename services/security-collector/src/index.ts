@@ -57,7 +57,7 @@ import {
   readAuditExportConfig,
   type AuditSourceConfig,
 } from "./audit-export.js";
-import { linkedAuditDiscovery } from "./linked-audit-sources.js";
+import { linkedAuditDiscovery, pollDirectory } from "./linked-audit-sources.js";
 
 const runtimeConfig = readSecurityCollectorRuntimeConfig();
 const udpConfig = readUdpListenerConfig(process.env, runtimeConfig.maxQueueEvents);
@@ -794,7 +794,7 @@ async function pollSources(): Promise<void> {
   }
   // Each product polls independently; one failing source never holds the others. The
   // installations of one product (one source each) are polled together, each from its own cursor.
-  const discovered = await linkedAudit?.list().catch(() => null);
+  const discovered = await pollDirectory(linkedAudit);
   if (discovered === null) console.error("Agent server audit discovery failed; linked polls are held");
   for (const source of linkedAudit?.products ?? []) {
     if (staticAuditProducts.has(source) || discovered?.some((config) => config.source === source)) continue;

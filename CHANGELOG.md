@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Use the Agent ingress path for HiveMem audit exports. Hold linked polls when
+  directory discovery fails and keep external polling available.
+
 - The README says how Hive 4 installs Cindertrace: as an optional Ops component, with
   `./hive.sh add cindertrace`, not through the Hive 3 `full` profile.
 
