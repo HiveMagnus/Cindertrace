@@ -1,6 +1,6 @@
 # Cindertrace
 
-F4
+Cindertrace helps security teams connect events, investigate cases and review proposed responses.
 
 ![A synthetic security case and its investigation evidence](https://hivemagnus.com/captures/cindertrace-case.webp)
 
