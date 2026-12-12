@@ -46,6 +46,15 @@ Test security changes with regression and integration tests. Review actual brows
 renders for UI changes. Keep private operational evidence outside this repository.
 Production cutover requires a verified restore rehearsal and one writer/dispatcher.
 
+## Stable release policy
+
+- Batch routine fixes into weekly patches and features into monthly minor releases.
+  Skip empty releases. Follow SemVer for breaking changes.
+- Expedite critical security fixes and repairs for broken installation or authentication.
+  Keep all required reviews, tests, signatures and publishing approvals.
+- Merge documentation and housekeeping to `main` without cutting a release.
+- Test exact `main` commits privately without public tags or publication. Never move release tags.
+
 ## Release path
 
 A `v*` tag runs `.github/workflows/release-image.yml`, which publishes
