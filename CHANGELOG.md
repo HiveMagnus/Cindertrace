@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Update the standalone console to the HiveXUI 0.25.1 suite image from HiveMagnus.
+
 ## [0.14.1] - 2026-12-12
 
 - Use the Agent ingress path for HiveMem audit exports. Hold linked polls when

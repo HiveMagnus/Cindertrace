@@ -51,8 +51,9 @@ the image the installation's `ui` service runs. When they differ, it pulls the r
 image before the downtime starts, records it as `CINDERTRACE_UI_IMAGE` in `.env` and
 restarts `ui` with the API and gateway; the upgrade only completes once `ui` is healthy
 on that image. A rollback restores the previous `.env` and starts `ui` on its previous
-image. An installation whose `ui` runs an image other than `ghcr.io/cheftaco/hivexui`
-(a mirror or its own build) keeps it; the record says `kept-custom`, and you update that
+image. The upgrade recognizes `ghcr.io/hivemagnus/hivexui` and its former registry path.
+An installation whose `ui` uses a custom image
+(a mirror or its own build) keeps it. The record says `kept-custom`, and you update that
 image yourself. The dry run and the final summary report the decision as `ui`
 (`updated`, `unchanged` or `kept-custom`).
 

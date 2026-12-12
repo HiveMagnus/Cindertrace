@@ -32,7 +32,7 @@ docker compose up --build -d
 ```
 
 This stack runs the API (port 4101 inside the Compose network), PostgreSQL, Redis,
-HiveXUI (the pinned `ghcr.io/cheftaco/hivexui` image, static files only) and a small
+HiveXUI (the pinned `ghcr.io/hivemagnus/hivexui` image, static files only) and a small
 gateway from the Cindertrace image. Open `https://localhost:3444` and sign in with the
 initial administrator credentials, which are written only to
 `state/initial-credentials.txt`. The API owns the sign-in and its `cindertrace_session`
