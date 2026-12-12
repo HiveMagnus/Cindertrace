@@ -1,8 +1,24 @@
 # Cindertrace
 
-Cindertrace is the self-hosted security event collection, investigation and
-response product of the [Hive:Magnus](https://github.com/HiveMagnus/Hive) suite. Its
-API correlates network, endpoint, identity, and application observations into
+F4
+
+![A synthetic security case and its investigation evidence](https://hivemagnus.com/captures/cindertrace-case.webp)
+
+**Try it on its own.** From a clean checkout with Node.js and Docker Compose, start the local stack and open `https://localhost:3444`. See [Install](#install) for the generated administrator credentials.
+
+```sh
+npm ci
+npm run init
+docker compose up --build -d
+```
+
+**In Hive 4.** Cindertrace runs on Ops as an optional service.
+
+[Hive:Magnus](https://hivemagnus.com/) · [Cindertrace guide](https://hivemagnus.com/guides/cindertrace.md)
+
+## Investigations
+
+The API correlates network, endpoint, identity, and application observations into
 cases, preserves sanitized evidence, records revisioned investigations and
 assurance, and keeps an auditable approval trail for response actions. Its
 collector also pulls the suite products' audit exports.
