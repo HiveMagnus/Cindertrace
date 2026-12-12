@@ -138,7 +138,7 @@ try {
     const header = document.querySelector('header')?.getBoundingClientRect().height ?? 0;
     window.scrollTo({top: window.scrollY + el.getBoundingClientRect().top - header - 20, left: 0});
   });
-  const scroller = page.getByRole('region', {name: 'Scrollable revision comparison', exact: true});
+  const scroller = page.getByRole('region', {name: 'Unsupported claims and unnecessary containment across revisions', exact: true});
   await scroller.focus();
   await scroller.press('ArrowRight');
   await expect.poll(() => scroller.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
