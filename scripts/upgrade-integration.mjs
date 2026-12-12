@@ -120,7 +120,7 @@ try {
     process.env.CINDERTRACE_UPGRADE_BASE_IMAGE ?? "cindertrace:local";
   env.CINDERTRACE_UI_IMAGE = previousUi;
   writeFileSync(join(fixture, ".env"), renderEnvironment(env), { mode: 0o600 });
-  const releaseUi = /ghcr\.io\/cheftaco\/hivexui:[0-9.]+@sha256:[a-f0-9]{64}/.exec(
+  const releaseUi = /ghcr\.io\/hivemagnus\/hivexui:[0-9.]+@sha256:[a-f0-9]{64}/.exec(
     readFileSync(join(fixture, "compose.yaml"), "utf8"),
   )[0];
   assert.notEqual(releaseUi, previousUi);
