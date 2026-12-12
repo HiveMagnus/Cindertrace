@@ -145,6 +145,11 @@ where NAME is the exact `COMPOSE_PROJECT_NAME` in that lab's configuration. Loca
 state and credentials remain in its separate checkout until you remove it.
 See [lab workflow and agent API](docs/INVESTIGATION-LAB.md).
 
+## Community
+
+Ask usage questions and share examples in [Hive Discussions](https://github.com/HiveMagnus/Hive/discussions).
+For a reproducible bug, [open an issue in Cindertrace](https://github.com/HiveMagnus/Cindertrace/issues/new/choose).
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
