@@ -1,8 +1,24 @@
 # Cindertrace
 
-Cindertrace is the self-hosted security event collection, investigation and
-response product of the [Hive:Magnus](https://github.com/HiveMagnus/Hive) suite. Its
-API correlates network, endpoint, identity, and application observations into
+Cindertrace helps security teams connect events, investigate cases and review proposed responses.
+
+![A synthetic security case and its investigation evidence](https://hivemagnus.com/captures/cindertrace-case.webp)
+
+**Try it on its own.** From a clean checkout with Node.js and Docker Compose, start the local stack and open `https://localhost:3444`. See [Install](#install) for the generated administrator credentials.
+
+```sh
+npm ci
+npm run init
+docker compose up --build -d
+```
+
+**In Hive 4.** Cindertrace runs on Ops as an optional service.
+
+[Hive:Magnus](https://hivemagnus.com/) · [Cindertrace guide](https://hivemagnus.com/guides/cindertrace.md)
+
+## Investigations
+
+The API correlates network, endpoint, identity, and application observations into
 cases, preserves sanitized evidence, records revisioned investigations and
 assurance, and keeps an auditable approval trail for response actions. Its
 collector also pulls the suite products' audit exports.
@@ -21,15 +37,9 @@ HiveXUI instead; see [upgrading](docs/UPGRADING.md#from-07x-to-080) for 0.7.x in
 
 ## Install
 
-Requirements: Node.js 24.22.3+ on the 24.x line or 26.13.1+ on the 26.x line, npm, OpenSSL, and Docker
-with Compose. From a clean checkout of a release tag, for example
-`git clone --branch v0.14.1 https://github.com/HiveMagnus/Cindertrace.git cindertrace`:
-
-```sh
-npm ci
-npm run init
-docker compose up --build -d
-```
+Use Node.js 24.22.3+ on the 24.x line or 26.13.1+ on the 26.x line, npm,
+OpenSSL and Docker with Compose. Check out a [published release tag](https://github.com/HiveMagnus/Cindertrace/releases)
+and run the three commands above in that checkout.
 
 This stack runs the API (port 4101 inside the Compose network), PostgreSQL, Redis,
 HiveXUI (the pinned `ghcr.io/hivemagnus/hivexui` image, static files only) and a small
