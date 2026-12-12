@@ -1,6 +1,6 @@
 {
   "name": "@cindertrace/integrations",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -14,7 +14,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@cindertrace/contracts": "0.14.0",
+    "@cindertrace/contracts": "0.14.1",
     "zod": "4.6.7"
   }
 }

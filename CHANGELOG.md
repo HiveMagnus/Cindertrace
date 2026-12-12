@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-12
+
 - Use the Agent ingress path for HiveMem audit exports. Hold linked polls when
   directory discovery fails and keep external polling available.
 
