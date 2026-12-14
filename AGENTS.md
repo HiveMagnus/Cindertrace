@@ -48,9 +48,9 @@ Production cutover requires a verified restore rehearsal and one writer/dispatch
 
 ## Stable release policy
 
-- Batch routine fixes into weekly patches and features into monthly minor releases.
-  Skip empty releases. Follow SemVer for breaking changes.
-- Expedite critical security fixes and repairs for broken installation or authentication.
+- Publish at most one stable release per product per calendar day. Release only when needed.
+  Batch ready changes together. Use SemVer for fixes, features and breaking changes.
+- Prioritize critical security, installation and authentication fixes within the daily limit.
   Keep all required reviews, tests, signatures and publishing approvals.
 - Merge documentation and housekeeping to `main` without cutting a release.
 - Test exact `main` commits privately without public tags or publication. Never move release tags.
