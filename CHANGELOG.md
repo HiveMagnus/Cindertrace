@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-16
+
+- Update the shared Hive Common dependency in the security API to 0.13.0.
+
 - Update the standalone console to the HiveXUI 0.25.1 suite image from HiveMagnus.
 
 ## [0.14.1] - 2026-12-12
