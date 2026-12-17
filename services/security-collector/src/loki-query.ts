@@ -3,7 +3,12 @@ import { createHash } from 'node:crypto';
 export interface LokiEntry { timestampNs: bigint; line: string; labels: Record<string, string>; fingerprint: string }
 
 export function lokiFingerprint(timestamp: string, line: string, labels: Record<string, string>): string {
-  return createHash('sha256').update(JSON.stringify([timestamp, line, Object.entries(labels).sort()])).digest('hex');
+  return sortedLabelFingerprint(timestamp, line, Object.entries(labels).sort());
+}
+
+/** `lokiFingerprint()` with the stream's labels already sorted, so a stream's entries share one sort. */
+function sortedLabelFingerprint(timestamp: string, line: string, sortedLabels: Array<[string, string]>): string {
+  return createHash('sha256').update(JSON.stringify([timestamp, line, sortedLabels])).digest('hex');
 }
 
 /** Loki query_range has no offset. Grow the page until the whole time window fits;
@@ -31,10 +36,11 @@ export async function fetchCompleteLokiWindow(
       const labels = stream.stream;
       if (!labels || typeof labels !== 'object' || Array.isArray(labels) ||
         Object.values(labels).some(value => typeof value !== 'string')) throw Error('Invalid Loki labels');
+      const sortedLabels = Object.entries(labels as Record<string, string>).sort();
       for (const value of stream.values) {
         if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== 'string' || !/^\d+$/u.test(value[0]) || typeof value[1] !== 'string') throw Error('Invalid Loki entry');
         entries.push({ timestampNs: BigInt(value[0]), line: value[1], labels,
-          fingerprint: lokiFingerprint(value[0], value[1], labels) });
+          fingerprint: sortedLabelFingerprint(value[0], value[1], sortedLabels) });
       }
     }
     const sorted = entries.sort((a,b) => a.timestampNs < b.timestampNs ? -1 : a.timestampNs > b.timestampNs ? 1 : a.fingerprint.localeCompare(b.fingerprint));
