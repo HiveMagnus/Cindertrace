@@ -64,14 +64,16 @@ export function agentIdentityFromAttributes(
 
 /**
  * The `agent` entity Cindertrace attaches to a Magnus event that states an agent
- * identity and does not already name an agent entity.
+ * identity and does not already name an agent entity. `identity` is the event's
+ * `agentIdentityFromAttributes()`, when the caller has already read it.
  */
 export function derivedMagnusAgentEntity(
   event: Pick<SecurityFusionEvent, "source" | "entities" | "attributes">,
+  identity?: AgentIdentity | null,
 ): SecurityFusionEntityRef | null {
   if (event.source !== "magnus") return null;
   if (event.entities.some((entity) => entity.type === "agent")) return null;
-  const identity = agentIdentityFromAttributes(event.attributes);
+  if (identity === undefined) identity = agentIdentityFromAttributes(event.attributes);
   if (!identity) return null;
   return {
     type: "agent",
