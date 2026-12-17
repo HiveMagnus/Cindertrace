@@ -101,7 +101,6 @@ export function inventoryStatus(env: NodeJS.ProcessEnv = process.env) {
     skipped: state.skipped.slice(0, SKIPPED_SHOWN),
   };
 }
-export type InventoryStatus = ReturnType<typeof inventoryStatus>;
 /** The summary without node names, for VIEWER and service summaries. */
 export function inventorySummary(env: NodeJS.ProcessEnv = process.env) {
   const { skipped: _skipped, ...summary } = inventoryStatus(env);

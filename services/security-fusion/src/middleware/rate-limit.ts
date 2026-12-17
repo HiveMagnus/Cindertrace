@@ -15,8 +15,6 @@ const REDIS_URL = process.env["REDIS_URL"] ?? "redis://127.0.0.1:6379";
 const REDIS_PREFIX = process.env["REDIS_PREFIX"] ?? "cindertrace-";
 
 let _redis: Redis | null = null;
-let lastRateLimitError: string | null = null;
-let lastRateLimitErrorAt: string | null = null;
 
 function getRedis(): Redis {
   if (!_redis) {
@@ -103,8 +101,6 @@ export function rateLimitMiddleware(
           429,
         );
       }
-      lastRateLimitError = "Redis unavailable for rate limiting";
-      lastRateLimitErrorAt = new Date().toISOString();
       incMetric("rateLimiterFailures");
       if (opts.failClosed && process.env["NODE_ENV"] !== "test") {
         return c.json(
@@ -119,19 +115,6 @@ export function rateLimitMiddleware(
     }
 
     return next();
-  };
-}
-
-export function getRateLimitHealth(): {
-  status: "pass" | "warn";
-  message: string;
-  lastErrorAt: string | null;
-} {
-  return {
-    status: lastRateLimitError ? "warn" : "pass",
-    message:
-      lastRateLimitError ?? "rate limiter available or not yet exercised",
-    lastErrorAt: lastRateLimitErrorAt,
   };
 }
 

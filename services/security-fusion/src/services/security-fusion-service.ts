@@ -68,9 +68,6 @@ const sourceTrust: Record<string, number> = {
   emberfold: 0.9,
 };
 
-const MAGNUS_SOURCE_STATE_TOUCH_INTERVAL_MS = 60_000;
-let lastMagnusSourceStateTouchAt = 0;
-
 export const SECURITY_FUSION_RETENTION_POLICY = {
   eventDays: 90,
   caseArchiveDays: 365,
@@ -881,103 +878,6 @@ export async function ingestSecurityFusionBatch(
     });
   }
   return { stored, duplicates, rejected, caseIds: [...caseIds] };
-}
-
-export function isSecurityRelevantServiceStatus(
-  status: string | undefined,
-): boolean {
-  return status === "failed" || status === "inactive";
-}
-
-export async function ingestMagnusServiceHealth(
-  nodeId: string,
-  nodeName: string,
-  services: Array<{ name?: string; status?: string }>,
-): Promise<void> {
-  const observedAt = new Date();
-  const db = getDb();
-  if (
-    observedAt.getTime() - lastMagnusSourceStateTouchAt >=
-    MAGNUS_SOURCE_STATE_TOUCH_INTERVAL_MS
-  ) {
-    // Heartbeats arrive from the whole fleet every 30 seconds. Source state is
-    // fleet-wide, so touching the same row for every node only creates row-lock
-    // and vacuum churn without improving its freshness signal.
-    lastMagnusSourceStateTouchAt = observedAt.getTime();
-    try {
-      await db.securityFusionSourceState.upsert({
-        where: { source: "magnus" },
-        create: {
-          id: "magnus",
-          source: "magnus",
-          status: "healthy",
-          lastSuccessAt: observedAt,
-        },
-        update: {
-          status: "healthy",
-          lastSuccessAt: observedAt,
-          lastErrorAt: null,
-          lastError: null,
-        },
-      });
-    } catch (error) {
-      lastMagnusSourceStateTouchAt = 0;
-      throw error;
-    }
-  }
-  const degraded = services.filter(
-    (service) =>
-      service.name && isSecurityRelevantServiceStatus(service.status),
-  );
-  if (degraded.length === 0) return;
-  const day = observedAt.toISOString().slice(0, 10);
-  const candidates = degraded.slice(0, 50).map((service) => {
-    const sourceEventId = `${nodeId}:${service.name}:${service.status}:${day}`;
-    return { service, sourceEventId };
-  });
-  const existing = await db.securityFusionEvent.findMany({
-    where: {
-      source: "magnus",
-      sourceEventId: {
-        in: candidates.map(({ sourceEventId }) => sourceEventId),
-      },
-    },
-    select: { sourceEventId: true },
-  });
-  const existingIds = new Set(existing.map((event) => event.sourceEventId));
-  const unseen = candidates.filter(
-    ({ sourceEventId }) => !existingIds.has(sourceEventId),
-  );
-  if (unseen.length === 0) return;
-  await ingestSecurityFusionBatch({
-    schemaVersion: "1.0",
-    collectorId: "magnus-control-api",
-    sentAt: observedAt.toISOString(),
-    events: unseen.map(({ service, sourceEventId }) => {
-      return {
-        schemaVersion: "1.0",
-        eventId: sha256(`magnus:${sourceEventId}`),
-        source: "magnus",
-        sourceEventId,
-        kind: "magnus.service.health",
-        observedAt: observedAt.toISOString(),
-        severity: service.status === "failed" ? "high" : "medium",
-        confidence: 0.88,
-        summary: `${service.name} reported ${service.status} on ${nodeName}`,
-        entities: [
-          { type: "host", value: nodeName },
-          { type: "service", value: service.name!, label: service.name! },
-        ],
-        attributes: { nodeId, serviceStatus: service.status },
-        evidence: [
-          {
-            sourceLocator: `magnus-heartbeat:${nodeId}:${day}`,
-            mediaType: "application/json",
-          },
-        ],
-      };
-    }),
-  });
 }
 
 export async function saveInvestigation(
