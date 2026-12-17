@@ -14,6 +14,7 @@ export const SECURITY_FUSION_MAX_NESTING_DEPTH = 8;
  * (the Go and .NET zero value) and the Unix epoch fall below it.
  */
 export const SECURITY_FUSION_EARLIEST_OBSERVED_AT = "2000-01-01T00:00:00.000Z";
+const EARLIEST_OBSERVED_AT_MS = Date.parse(SECURITY_FUSION_EARLIEST_OBSERVED_AT);
 /** How far past receipt an event time may be, to allow for sender clock skew. */
 export const SECURITY_FUSION_MAX_FUTURE_SKEW_MS = 60 * 60_000;
 
@@ -39,7 +40,7 @@ export function observedAtRejection(
   const observedAt = Date.parse(event.observedAt);
   if (
     Number.isFinite(observedAt) &&
-    observedAt >= Date.parse(SECURITY_FUSION_EARLIEST_OBSERVED_AT) &&
+    observedAt >= EARLIEST_OBSERVED_AT_MS &&
     observedAt <= receivedAt.getTime() + SECURITY_FUSION_MAX_FUTURE_SKEW_MS
   )
     return null;
@@ -166,6 +167,33 @@ export function configuredCollectorCredentials(
     }
   }
   return credentials;
+}
+
+const COLLECTOR_CREDENTIAL_ENV = [
+  "SECURITY_FUSION_COLLECTOR_CREDENTIALS_JSON",
+  "SECURITY_FUSION_INGEST_SECRET",
+  "SECURITY_FUSION_COLLECTOR_ID",
+  "SECURITY_FUSION_COLLECTOR_ALLOWED_SOURCES",
+  "SECURITY_FUSION_DATA_CLASSIFICATION",
+] as const;
+let parsedCredentials:
+  | { values: Array<string | undefined>; credentials: Map<string, CollectorCredential> }
+  | undefined;
+
+/**
+ * `configuredCollectorCredentials()` for every signed ingest request, parsed again only when one
+ * of the variables it reads has changed. Invalid settings are not kept: they throw every time.
+ */
+export function currentCollectorCredentials(
+  env: NodeJS.ProcessEnv = process.env,
+): ReadonlyMap<string, CollectorCredential> {
+  const values = COLLECTOR_CREDENTIAL_ENV.map((name) => env[name]);
+  if (
+    !parsedCredentials ||
+    values.some((value, index) => value !== parsedCredentials!.values[index])
+  )
+    parsedCredentials = { values, credentials: configuredCollectorCredentials(env) };
+  return parsedCredentials.credentials;
 }
 
 export function collectorCredentialFingerprint(secret: string): string {

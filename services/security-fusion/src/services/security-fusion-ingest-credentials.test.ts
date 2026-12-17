@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
   configuredCollectorCredentials,
+  currentCollectorCredentials,
   MIN_COLLECTOR_SECRET_LENGTH,
 } from "./security-fusion-ingest.js";
 
@@ -26,4 +27,20 @@ it("accepts the secrets the installers generate", () => {
   expect(
     configuredCollectorCredentials({ SECURITY_FUSION_INGEST_SECRET: generated }).get("magnus-security-collector")?.secret,
   ).toBe(generated);
+});
+
+it("parses the credentials again only when a setting changes", () => {
+  const env: NodeJS.ProcessEnv = { ...registry("a".repeat(64)), SECURITY_FUSION_DATA_CLASSIFICATION: "internal" };
+  const first = currentCollectorCredentials(env);
+  expect(currentCollectorCredentials({ ...env })).toBe(first);
+  env["SECURITY_FUSION_COLLECTOR_CREDENTIALS_JSON"] = JSON.stringify({ "collector-b": "b".repeat(64) });
+  const changed = currentCollectorCredentials(env);
+  expect(changed).not.toBe(first);
+  expect([...changed.keys()]).toEqual(["collector-b"]);
+  // An invalid setting is refused on every request, never served from an earlier parse.
+  env["SECURITY_FUSION_INGEST_SECRET"] = "short";
+  expect(() => currentCollectorCredentials(env)).toThrow("shorter than 32");
+  expect(() => currentCollectorCredentials(env)).toThrow("shorter than 32");
+  delete env["SECURITY_FUSION_INGEST_SECRET"];
+  expect(currentCollectorCredentials(env)).toBe(changed);
 });

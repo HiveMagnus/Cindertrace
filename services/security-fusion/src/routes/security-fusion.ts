@@ -42,7 +42,7 @@ import {
 } from "../services/security-fusion-service.js";
 import {
   collectorCredentialFingerprint,
-  configuredCollectorCredentials,
+  currentCollectorCredentials,
   validateSecurityFusionBatchEnvelope,
   type CollectorCredential,
 } from "../services/security-fusion-ingest.js";
@@ -183,9 +183,9 @@ async function verifyIngest(
   c: Context<AppVariables>,
   raw: string,
 ): Promise<CollectorCredential> {
-  let credentials: Map<string, CollectorCredential>;
+  let credentials: ReadonlyMap<string, CollectorCredential>;
   try {
-    credentials = configuredCollectorCredentials();
+    credentials = currentCollectorCredentials();
   } catch {
     throw new HttpError(
       503,
@@ -249,30 +249,18 @@ async function verifyIngest(
           "Collector identity has been revoked",
         );
       }
+      const registration = {
+        displayName: credential.displayName,
+        credentialFingerprint: collectorCredentialFingerprint(credential.secret),
+        allowedSourcesJson: JSON.stringify(credential.allowedSources),
+        schemaVersion: credential.schemaVersion,
+        dataClassification: credential.dataClassification,
+        lastReceiptAt: new Date(),
+      };
       await db.securityFusionCollector.upsert({
         where: { id: collectorId },
-        create: {
-          id: collectorId,
-          displayName: credential.displayName,
-          credentialFingerprint: collectorCredentialFingerprint(
-            credential.secret,
-          ),
-          allowedSourcesJson: JSON.stringify(credential.allowedSources),
-          schemaVersion: credential.schemaVersion,
-          dataClassification: credential.dataClassification,
-          status: "active",
-          lastReceiptAt: new Date(),
-        },
-        update: {
-          displayName: credential.displayName,
-          credentialFingerprint: collectorCredentialFingerprint(
-            credential.secret,
-          ),
-          allowedSourcesJson: JSON.stringify(credential.allowedSources),
-          schemaVersion: credential.schemaVersion,
-          dataClassification: credential.dataClassification,
-          lastReceiptAt: new Date(),
-        },
+        create: { id: collectorId, ...registration, status: "active" },
+        update: registration,
       });
       await db.securityFusionNonce.create({
         data: {
