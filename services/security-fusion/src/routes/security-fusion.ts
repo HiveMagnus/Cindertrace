@@ -42,7 +42,7 @@ import {
 } from "../services/security-fusion-service.js";
 import {
   collectorCredentialFingerprint,
-  configuredCollectorCredentials,
+  currentCollectorCredentials,
   validateSecurityFusionBatchEnvelope,
   type CollectorCredential,
 } from "../services/security-fusion-ingest.js";
@@ -73,7 +73,7 @@ const SOURCE_STALE_MS = Math.max(
   Number(process.env["SECURITY_FUSION_SOURCE_STALE_MS"]) || 5 * 60_000,
   60_000,
 );
-export const SECURITY_FUSION_CASE_DETAIL_LIMITS = {
+const SECURITY_FUSION_CASE_DETAIL_LIMITS = {
   events: 250,
   entities: 250,
   activity: 250,
@@ -116,6 +116,24 @@ async function jsonBody(c: Context<AppVariables>): Promise<unknown> {
   } catch {
     throw new HttpError(400, "VALIDATION_ERROR", "Invalid JSON body");
   }
+}
+
+/** A signed request's raw body as JSON, or a 400 for a body that is not JSON. */
+function rawJsonBody(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, "VALIDATION_ERROR", "Invalid JSON body");
+  }
+}
+
+/** A failed schema parse as a 400, its issue messages joined. */
+function validationError(error: z.ZodError): HttpError {
+  return new HttpError(
+    400,
+    "VALIDATION_ERROR",
+    error.issues.map((issue) => issue.message).join("; "),
+  );
 }
 
 /** A whole-number query value within bounds; anything else is the fallback. */
@@ -167,7 +185,7 @@ function serializeSourceState<
   return row;
 }
 
-export function serializeSecurityFusionEvent(
+function serializeSecurityFusionEvent(
   row: Record<string, unknown>,
   includeEvidenceAttributes: boolean,
 ): Record<string, unknown> {
@@ -183,9 +201,9 @@ async function verifyIngest(
   c: Context<AppVariables>,
   raw: string,
 ): Promise<CollectorCredential> {
-  let credentials: Map<string, CollectorCredential>;
+  let credentials: ReadonlyMap<string, CollectorCredential>;
   try {
-    credentials = configuredCollectorCredentials();
+    credentials = currentCollectorCredentials();
   } catch {
     throw new HttpError(
       503,
@@ -249,30 +267,18 @@ async function verifyIngest(
           "Collector identity has been revoked",
         );
       }
+      const registration = {
+        displayName: credential.displayName,
+        credentialFingerprint: collectorCredentialFingerprint(credential.secret),
+        allowedSourcesJson: JSON.stringify(credential.allowedSources),
+        schemaVersion: credential.schemaVersion,
+        dataClassification: credential.dataClassification,
+        lastReceiptAt: new Date(),
+      };
       await db.securityFusionCollector.upsert({
         where: { id: collectorId },
-        create: {
-          id: collectorId,
-          displayName: credential.displayName,
-          credentialFingerprint: collectorCredentialFingerprint(
-            credential.secret,
-          ),
-          allowedSourcesJson: JSON.stringify(credential.allowedSources),
-          schemaVersion: credential.schemaVersion,
-          dataClassification: credential.dataClassification,
-          status: "active",
-          lastReceiptAt: new Date(),
-        },
-        update: {
-          displayName: credential.displayName,
-          credentialFingerprint: collectorCredentialFingerprint(
-            credential.secret,
-          ),
-          allowedSourcesJson: JSON.stringify(credential.allowedSources),
-          schemaVersion: credential.schemaVersion,
-          dataClassification: credential.dataClassification,
-          lastReceiptAt: new Date(),
-        },
+        create: { id: collectorId, ...registration, status: "active" },
+        update: registration,
       });
       await db.securityFusionNonce.create({
         data: {
@@ -301,23 +307,13 @@ securityFusionRouter.post("/ingest/events", async (c) => {
   const raw = await c.req.text();
   const credential = await verifyIngest(c, raw);
   try {
-    let parsedJson: unknown;
-    try {
-      parsedJson = JSON.parse(raw);
-    } catch {
-      throw new HttpError(400, "VALIDATION_ERROR", "Invalid JSON body");
-    }
+    const parsedJson = rawJsonBody(raw);
     validateSecurityFusionBatchEnvelope(
       parsedJson,
       Buffer.byteLength(raw, "utf8"),
     );
     const parsed = securityFusionEventBatchSchema.safeParse(parsedJson);
-    if (!parsed.success)
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        parsed.error.issues.map((issue) => issue.message).join("; "),
-      );
+    if (!parsed.success) throw validationError(parsed.error);
     if (parsed.data.collectorId !== credential.collectorId) {
       throw new HttpError(
         403,
@@ -404,20 +400,8 @@ securityFusionRouter.get("/ingest/checkpoints", async (c) => {
 securityFusionRouter.post("/ingest/source-status", async (c) => {
   const raw = await c.req.text();
   const credential = await verifyIngest(c, raw);
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(raw);
-  } catch {
-    throw new HttpError(400, "VALIDATION_ERROR", "Invalid JSON body");
-  }
-  const parsed = securityFusionSourceReportSchema.safeParse(parsedJson);
-  if (!parsed.success) {
-    throw new HttpError(
-      400,
-      "VALIDATION_ERROR",
-      parsed.error.issues.map((issue) => issue.message).join("; "),
-    );
-  }
+  const parsed = securityFusionSourceReportSchema.safeParse(rawJsonBody(raw));
+  if (!parsed.success) throw validationError(parsed.error);
   if (parsed.data.collectorId !== credential.collectorId) {
     throw new HttpError(
       403,
@@ -785,7 +769,7 @@ securityFusionRouter.get("/cases", async (c) => {
   });
 });
 
-export async function loadSecurityFusionCaseDetail(
+async function loadSecurityFusionCaseDetail(
   caseId: string,
   includeEvidence: boolean,
 ) {
@@ -803,6 +787,7 @@ export async function loadSecurityFusionCaseDetail(
     assurancePackets,
     actions,
     relationshipRows,
+    labRun,
   ] = await Promise.all([
     getDb().securityFusionCaseEvent.findMany({
       where: { caseId },
@@ -844,6 +829,7 @@ export async function loadSecurityFusionCaseDetail(
       orderBy: { createdAt: "desc" },
       take: SECURITY_FUSION_CASE_DETAIL_LIMITS.relationships + 1,
     }),
+    getDb().securityFusionLabRun.findUnique({ where: { caseId }, select: { id: true } }),
   ]);
   const relationshipsTruncated =
     relationshipRows.length > SECURITY_FUSION_CASE_DETAIL_LIMITS.relationships;
@@ -909,7 +895,7 @@ export async function loadSecurityFusionCaseDetail(
           expiresAt: row.expiresAt,
           restricted: true,
         })),
-    labRunId: (await getDb().securityFusionLabRun.findUnique({ where: { caseId }, select: { id: true } }))?.id ?? null,
+    labRunId: labRun?.id ?? null,
     investigations: investigations.map((row) => ({
       ...row,
       draft: json(row.draftJson),
@@ -1030,12 +1016,7 @@ securityFusionRouter.post(
     const parsed = securityFusionInvestigationDraftSchema.safeParse(
       await jsonBody(c),
     );
-    if (!parsed.success)
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        parsed.error.issues.map((issue) => issue.message).join("; "),
-      );
+    if (!parsed.success) throw validationError(parsed.error);
     const row = await saveInvestigation(
       c.req.param("id")!,
       getUser(c).userId,
@@ -1191,12 +1172,7 @@ securityFusionRouter.post(
       ...((await jsonBody(c)) as object | null),
       caseId: c.req.param("id"),
     });
-    if (!parsed.success)
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        parsed.error.issues.map((issue) => issue.message).join("; "),
-      );
+    if (!parsed.success) throw validationError(parsed.error);
     const node = await validateActionTarget({
       nodeId: parsed.data.nodeId,
       kind: parsed.data.kind,
@@ -1341,7 +1317,7 @@ securityFusionRouter.post(
   },
 );
 
-export const RELEASE_DISPATCH_WAIT_MS = 10_000;
+const RELEASE_DISPATCH_WAIT_MS = 10_000;
 /** Wait for `work` (ignoring its outcome) or `ms`, whichever comes first. */
 export async function settleWithin(work: Promise<unknown>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;

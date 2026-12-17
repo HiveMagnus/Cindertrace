@@ -51,7 +51,7 @@ const v4PayloadSchema = z
   })
   .strict()
   .superRefine(validateBinding);
-export const sentiApprovalPayloadSchema = z.union([
+const sentiApprovalPayloadSchema = z.union([
   v2PayloadSchema,
   v3PayloadSchema,
   v4PayloadSchema,
@@ -65,7 +65,7 @@ export const sentiApprovalAssertionSchema = z
 export type SentiApprovalPayload = z.infer<typeof sentiApprovalPayloadSchema>;
 
 /** Python ensure_ascii=True compatible canonical JSON; key order is part of v2. */
-export function approvalCanonicalJson(value: unknown): string {
+function approvalCanonicalJson(value: unknown): string {
   return JSON.stringify(value).replace(
     /[\u007f-\uffff]/g,
     (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"),

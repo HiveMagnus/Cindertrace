@@ -13,7 +13,7 @@ import { getDb } from "../db/index.js";
 import { HttpError } from "../middleware/error-handler.js";
 
 /** Alias rows that map an agent reference to the agent entity it belongs to. */
-export const AGENT_REF_ALIAS_SOURCE = "agent-ref";
+const AGENT_REF_ALIAS_SOURCE = "agent-ref";
 const MAX_AGENT_ALIASES = 64;
 const MAX_FILTER_ENTITIES = 100;
 
@@ -64,14 +64,16 @@ export function agentIdentityFromAttributes(
 
 /**
  * The `agent` entity Cindertrace attaches to a Magnus event that states an agent
- * identity and does not already name an agent entity.
+ * identity and does not already name an agent entity. `identity` is the event's
+ * `agentIdentityFromAttributes()`, when the caller has already read it.
  */
 export function derivedMagnusAgentEntity(
   event: Pick<SecurityFusionEvent, "source" | "entities" | "attributes">,
+  identity?: AgentIdentity | null,
 ): SecurityFusionEntityRef | null {
   if (event.source !== "magnus") return null;
   if (event.entities.some((entity) => entity.type === "agent")) return null;
-  const identity = agentIdentityFromAttributes(event.attributes);
+  if (identity === undefined) identity = agentIdentityFromAttributes(event.attributes);
   if (!identity) return null;
   return {
     type: "agent",
@@ -82,7 +84,7 @@ export function derivedMagnusAgentEntity(
 }
 
 /** Aliases an agent entity gains from one event. Attribute identity applies only to the same agent. */
-export function agentAliasesFor(
+function agentAliasesFor(
   value: AgentEntityValue,
   identity: AgentIdentity | null,
 ): string[] {
@@ -101,7 +103,7 @@ export function agentAliasesFor(
   return aliases;
 }
 
-export function mergeAliasList(existingJson: string | undefined, additions: string[]): string {
+function mergeAliasList(existingJson: string | undefined, additions: string[]): string {
   let existing: unknown = [];
   try {
     existing = JSON.parse(existingJson ?? "[]");

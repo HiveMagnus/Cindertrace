@@ -4,22 +4,10 @@ import {
   boundSecurityFusionRelationships,
   correlationFamily,
   evaluateSecurityFusionEvidenceAdmission,
-  isSecurityRelevantServiceStatus,
   SECURITY_FUSION_RETENTION_POLICY,
 } from "./security-fusion-service.js";
 
-describe("Security Fusion Magnus service conversion", () => {
-  it("ignores optional checks that are unavailable on a node", () => {
-    expect(isSecurityRelevantServiceStatus("unknown")).toBe(false);
-    expect(isSecurityRelevantServiceStatus("active")).toBe(false);
-    expect(isSecurityRelevantServiceStatus(undefined)).toBe(false);
-  });
-
-  it("retains real inactive and failed service observations", () => {
-    expect(isSecurityRelevantServiceStatus("failed")).toBe(true);
-    expect(isSecurityRelevantServiceStatus("inactive")).toBe(true);
-  });
-
+describe("Security Fusion correlation families", () => {
   it("does not open cases for routine DNS and flow summaries", () => {
     const routineEvent: SecurityFusionEvent = {
       schemaVersion: "1.0",

@@ -4,7 +4,7 @@ import { securityFusionActionSources } from "./security-fusion-actions.js";
 
 /** Lifetime of a preview and of an approval request (the preview's own expiresAt). */
 export const ACTION_APPROVAL_TTL_MS = 10 * 60_000;
-export const SYSTEM_ACTOR = "system:cindertrace";
+const SYSTEM_ACTOR = "system:cindertrace";
 const SWEEP_BATCH = 100;
 
 type Db = ReturnType<typeof getDb>;

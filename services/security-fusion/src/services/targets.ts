@@ -46,7 +46,7 @@ const knownReasons: ReadonlySet<string> = new Set(SECURITY_INVENTORY_SKIP_REASON
  * so a Magnus answer cannot create unbounded series or messages. /inventory keeps each
  * node's own (length-capped) reason.
  */
-export function reasonBucket(reason: string): string {
+function reasonBucket(reason: string): string {
   return knownReasons.has(reason) ? reason : "other";
 }
 function countByReason(skipped: Array<{ reason: string }>): Record<string, number> {
@@ -60,7 +60,7 @@ function countByReason(skipped: Array<{ reason: string }>): Record<string, numbe
 
 /** "degraded: 2 nodes skipped (agent_tls_required: 2)"; "all" when no node was exported. */
 /** exported: nodes in the same answer; null when unknown (a failed first sync after a restart). */
-export function skippedMessage(skipped: Array<{ reason: string }>, exported: number | null): string {
+function skippedMessage(skipped: Array<{ reason: string }>, exported: number | null): string {
   const reasons = Object.entries(countByReason(skipped))
     .map(([reason, count]) => `${reason}: ${count}`)
     .join(", ");
@@ -101,7 +101,6 @@ export function inventoryStatus(env: NodeJS.ProcessEnv = process.env) {
     skipped: state.skipped.slice(0, SKIPPED_SHOWN),
   };
 }
-export type InventoryStatus = ReturnType<typeof inventoryStatus>;
 /** The summary without node names, for VIEWER and service summaries. */
 export function inventorySummary(env: NodeJS.ProcessEnv = process.env) {
   const { skipped: _skipped, ...summary } = inventoryStatus(env);

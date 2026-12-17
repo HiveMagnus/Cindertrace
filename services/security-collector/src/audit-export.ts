@@ -63,11 +63,11 @@ export interface AuditSourceConfig {
 }
 
 /** How logs and errors name a source: the product, and its installation when it has one. */
-export const auditSourceLabel = (config: Pick<AuditSourceConfig, "source" | "installationId">): string =>
+const auditSourceLabel = (config: Pick<AuditSourceConfig, "source" | "installationId">): string =>
   config.installationId ? `${config.source} (installation ${config.installationId})` : config.source;
 
-export const AUDIT_EXPORT_PAGE_LIMIT = 200;
-export const AUDIT_EXPORT_MAX_PAGES_PER_POLL = 25;
+const AUDIT_EXPORT_PAGE_LIMIT = 200;
+const AUDIT_EXPORT_MAX_PAGES_PER_POLL = 25;
 
 const ENV = {
   legacyChatterMost: "CHATTERMOST_SECURITY_EXPORT_URL",
@@ -360,7 +360,7 @@ const FINDING_SEVERITIES = new Set<SecurityFusionSeverity>(["critical", "high", 
  * severity in `details.severity`; it is the event's severity, in place of the action terms.
  * `unknown` or a missing value falls back to the action-based severity.
  */
-export function findingSeverity(record: HiveAuditRecord): SecurityFusionSeverity | undefined {
+function findingSeverity(record: HiveAuditRecord): SecurityFusionSeverity | undefined {
   if (record.product !== "embermend" || !record.action.startsWith("finding.")) return undefined;
   const value = record.details["severity"];
   return typeof value === "string" && FINDING_SEVERITIES.has(value as SecurityFusionSeverity)

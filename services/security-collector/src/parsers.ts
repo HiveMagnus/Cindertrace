@@ -317,7 +317,7 @@ const unifiThreatPattern = /threat|intrusion|\bips\b|\bids\b|honeypot|malware|bo
  * endpoint intrusion. UniFi sends no per-event ID, so the source ID covers the
  * event's time and the line.
  */
-export function parseUnifiCefLokiEntry(line: string, observedAt: Date): SecurityFusionEvent | null {
+function parseUnifiCefLokiEntry(line: string, observedAt: Date): SecurityFusionEvent | null {
   const cef = cefExtension(line);
   if (!cef) return null;
   const { header, values } = cef;

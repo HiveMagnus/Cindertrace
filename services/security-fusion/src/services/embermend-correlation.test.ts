@@ -55,6 +55,16 @@ function fakeDb(targets: Array<InventoryTarget & { syncedAt?: Date }> = []) {
         if (row) for (const [key, value] of Object.entries(data ?? {})) if (!(value && typeof value === "object" && !(value instanceof Date))) row[key] = value;
         return row;
       },
+      // `skipDuplicates`: a row with the same values is already there.
+      createMany: async ({ data, skipDuplicates }: Row) => {
+        let count = 0;
+        for (const item of data as Row[]) {
+          if (skipDuplicates && rows.some((row) => Object.entries(item).every(([key, value]) => row[key] === value))) continue;
+          rows.push({ id: `${model}-${++sequence}`, ...item });
+          count++;
+        }
+        return { count };
+      },
       upsert: async ({ where, create, update }: Row) => {
         const row = rows.find((item) => matches(item, where));
         if (row) return Object.assign(row, Object.fromEntries(Object.entries(update).filter(([, value]) => value !== undefined)));

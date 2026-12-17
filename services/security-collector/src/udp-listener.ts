@@ -28,7 +28,7 @@ function mapped(address: string): string {
   return address.replace(/^::ffff:/iu, "");
 }
 
-export function parseUdpSenders(value: string): BlockList {
+function parseUdpSenders(value: string): BlockList {
   const list = new BlockList();
   for (const token of value.split(/[\s,]+/u).filter(Boolean)) {
     const [base = "", prefix, extra] = token.split("/");

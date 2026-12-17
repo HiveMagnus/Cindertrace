@@ -142,8 +142,8 @@ export function readSecurityCollectorRuntimeConfig(
 }
 
 /** Per-event limits the ingest API enforces. One event outside them fails its whole batch. */
-export const INGEST_MAX_EVENT_BYTES = 32_768;
-export const INGEST_MAX_NESTING_DEPTH = 8;
+const INGEST_MAX_EVENT_BYTES = 32_768;
+const INGEST_MAX_NESTING_DEPTH = 8;
 /** Room for the `observationCount` attribute the queue adds to a repeated event. */
 const EVENT_BYTE_HEADROOM = 64;
 

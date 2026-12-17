@@ -38,6 +38,7 @@ import {
 } from "./agent-entities.js";
 import { inventoryAnchorKeys } from "./host-aliases.js";
 import { caseNotificationMessage } from "../utils/chat-text.js";
+import { canonicalJson } from "../utils/canonical-json.js";
 
 const severityRank: Record<string, number> = {
   info: 0,
@@ -67,9 +68,6 @@ const sourceTrust: Record<string, number> = {
   proser: 0.9,
   emberfold: 0.9,
 };
-
-const MAGNUS_SOURCE_STATE_TOUCH_INTERVAL_MS = 60_000;
-let lastMagnusSourceStateTouchAt = 0;
 
 export const SECURITY_FUSION_RETENTION_POLICY = {
   eventDays: 90,
@@ -113,22 +111,11 @@ function rank(severity: string): number {
   return severityRank[severity] ?? 0;
 }
 
-export function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.entries(value as Record<string, unknown>)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
-
 export function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-export function canonicalEntity(type: string, value: string): string {
+function canonicalEntity(type: string, value: string): string {
   // Agent values are exact: actor IDs are lowercase by format; node and profile IDs keep their case.
   if (type === "agent") return value.trim();
   const normalized = value.trim().toLowerCase();
@@ -621,13 +608,13 @@ async function correlate(
       0,
       SECURITY_FUSION_RETENTION_POLICY.maxCaseEntities - entityCount,
     );
-    for (const entityId of entityIds.slice(0, remainingEntitySlots)) {
-      await tx.securityFusionCaseEntity.upsert({
-        where: { caseId_entityId: { caseId: caseRow.id, entityId } },
-        create: { caseId: caseRow.id, entityId },
-        update: {},
+    // One insert for the event's entities; an entity the case already holds is left as it is.
+    const linkedEntityIds = entityIds.slice(0, remainingEntitySlots);
+    if (linkedEntityIds.length > 0)
+      await tx.securityFusionCaseEntity.createMany({
+        data: linkedEntityIds.map((entityId) => ({ caseId: caseRow.id, entityId })),
+        skipDuplicates: true,
       });
-    }
     await tx.securityFusionCase.update({
       where: { id: caseRow.id },
       data: { evidenceAcceptedCount: { increment: 1 } },
@@ -735,6 +722,95 @@ async function correlateUiLogin(
   return caseId;
 }
 
+// Version 2: Embermend families and inventory host aliases. Version 1's row stays as recorded.
+const BUILTIN_RULE_DEFINITION = canonicalJson({
+  families: [
+    "credential-abuse",
+    "suspicious-dns-egress",
+    "ids-endpoint-intrusion",
+    "endpoint-integrity",
+    "tailnet-access",
+    "cross-service-authentication",
+    "host-vulnerability",
+    "remediation-failure",
+    "security-observation",
+  ],
+  windowMinutes: 15,
+  fingerprint: "family-domain+canonical-anchor+inventory-host-aliases",
+});
+const UI_LOGIN_RULE_DEFINITION = JSON.stringify({
+  threshold: UI_LOGIN_THRESHOLD,
+  windowMs: UI_LOGIN_WINDOW_MS,
+  groupBy: "application+method+account+source",
+  failuresOnly: true,
+});
+
+/**
+ * Record the rule versions ingest applies. A stored version row never changes (`update: {}`),
+ * so once both are written this process does not write them again; a failed write is retried
+ * by the next batch.
+ */
+let ruleVersionsRecorded: Promise<void> | undefined;
+function recordRuleVersions(db: ReturnType<typeof getDb>): Promise<void> {
+  ruleVersionsRecorded ??= (async () => {
+    await db.securityFusionRuleVersion.upsert({
+      where: {
+        ruleId_version: { ruleId: "builtin-security-fusion", version: 2 },
+      },
+      create: {
+        ruleId: "builtin-security-fusion",
+        version: 2,
+        definitionJson: BUILTIN_RULE_DEFINITION,
+        sha256: sha256(BUILTIN_RULE_DEFINITION),
+      },
+      update: {},
+    });
+    await db.securityFusionRuleVersion.upsert({
+      where: { ruleId_version: { ruleId: "ui-login-failures", version: 1 } },
+      create: {
+        ruleId: "ui-login-failures",
+        version: 1,
+        definitionJson: UI_LOGIN_RULE_DEFINITION,
+        sha256: sha256(UI_LOGIN_RULE_DEFINITION),
+      },
+      update: {},
+    });
+  })().catch((error: unknown) => {
+    ruleVersionsRecorded = undefined;
+    throw error;
+  });
+  return ruleVersionsRecorded;
+}
+
+/**
+ * Mark each source healthy as of its last stored event in the batch: one write per source
+ * instead of one per event, leaving the row as the last per-event write would have.
+ */
+async function markSourcesHealthy(
+  db: ReturnType<typeof getDb>,
+  lastEventAt: ReadonlyMap<string, Date>,
+): Promise<void> {
+  for (const [source, observedAt] of lastEventAt) {
+    const now = new Date();
+    await db.securityFusionSourceState.upsert({
+      where: { source },
+      create: {
+        id: source,
+        source,
+        status: "healthy",
+        lastEventAt: observedAt,
+        lastSuccessAt: now,
+      },
+      update: {
+        status: "healthy",
+        lastEventAt: observedAt,
+        lastSuccessAt: now,
+        lastError: null,
+      },
+    });
+  }
+}
+
 export async function ingestSecurityFusionBatch(
   batch: SecurityFusionEventBatch,
   receivedAt: Date = new Date(),
@@ -745,132 +821,82 @@ export async function ingestSecurityFusionBatch(
   caseIds: string[];
 }> {
   const db = getDb();
-  // Version 2: Embermend families and inventory host aliases. Version 1's row stays as recorded.
-  const definition = canonicalJson({
-    families: [
-      "credential-abuse",
-      "suspicious-dns-egress",
-      "ids-endpoint-intrusion",
-      "endpoint-integrity",
-      "tailnet-access",
-      "cross-service-authentication",
-      "host-vulnerability",
-      "remediation-failure",
-      "security-observation",
-    ],
-    windowMinutes: 15,
-    fingerprint: "family-domain+canonical-anchor+inventory-host-aliases",
-  });
-  await db.securityFusionRuleVersion.upsert({
-    where: {
-      ruleId_version: { ruleId: "builtin-security-fusion", version: 2 },
-    },
-    create: {
-      ruleId: "builtin-security-fusion",
-      version: 2,
-      definitionJson: definition,
-      sha256: sha256(definition),
-    },
-    update: {},
-  });
-  const uiDefinition = JSON.stringify({
-    threshold: UI_LOGIN_THRESHOLD,
-    windowMs: UI_LOGIN_WINDOW_MS,
-    groupBy: "application+method+account+source",
-    failuresOnly: true,
-  });
-  await db.securityFusionRuleVersion.upsert({
-    where: { ruleId_version: { ruleId: "ui-login-failures", version: 1 } },
-    create: {
-      ruleId: "ui-login-failures",
-      version: 1,
-      definitionJson: uiDefinition,
-      sha256: sha256(uiDefinition),
-    },
-    update: {},
-  });
+  await recordRuleVersions(db);
   let stored = 0;
   let duplicates = 0;
   const rejected: RejectedSecurityFusionEvent[] = [];
   const caseIds = new Set<string>();
-  for (const [index, event] of batch.events.entries()) {
-    const rejection = observedAtRejection(event, index, receivedAt);
-    if (rejection) {
-      rejected.push(rejection);
-      incMetric("ingestEventsRejected");
-      continue;
-    }
-    const sanitized = {
-      ...event,
-      attributes: sanitizeDetails(event.attributes),
-    };
-    const integritySha256 = sha256(canonicalJson(sanitized));
-    let row;
-    let replay = false;
-    try {
-      row = await db.securityFusionEvent.create({
-        data: {
-          eventId: event.eventId,
-          source: event.source,
-          sourceEventId: event.sourceEventId,
-          kind: event.kind,
-          observedAt: new Date(event.observedAt),
-          severity: event.severity,
-          confidence: event.confidence,
-          summary: event.summary,
-          attributesJson: JSON.stringify(sanitized.attributes),
-          integritySha256,
-          collectorId: batch.collectorId,
-        },
-      });
-    } catch (error) {
-      if (
-        typeof error === "object" &&
-        error &&
-        "code" in error &&
-        error.code === "P2002"
-      ) {
-        duplicates += 1;
-        replay = true;
-        if (!uiSource(event.source)) continue;
-        // A crash after event persistence must not prevent correlation on replay.
-        row = await db.securityFusionEvent.findUniqueOrThrow({
-          where: {
-            source_sourceEventId: {
-              source: event.source,
-              sourceEventId: event.sourceEventId,
-            },
+  const lastEventAt = new Map<string, Date>();
+  try {
+    for (const [index, event] of batch.events.entries()) {
+      const rejection = observedAtRejection(event, index, receivedAt);
+      if (rejection) {
+        rejected.push(rejection);
+        incMetric("ingestEventsRejected");
+        continue;
+      }
+      const sanitized = {
+        ...event,
+        attributes: sanitizeDetails(event.attributes),
+      };
+      const integritySha256 = sha256(canonicalJson(sanitized));
+      let row;
+      let replay = false;
+      try {
+        row = await db.securityFusionEvent.create({
+          data: {
+            eventId: event.eventId,
+            source: event.source,
+            sourceEventId: event.sourceEventId,
+            kind: event.kind,
+            observedAt: new Date(event.observedAt),
+            severity: event.severity,
+            confidence: event.confidence,
+            summary: event.summary,
+            attributesJson: JSON.stringify(sanitized.attributes),
+            integritySha256,
+            collectorId: batch.collectorId,
           },
         });
-      } else throw error;
+      } catch (error) {
+        if (
+          typeof error === "object" &&
+          error &&
+          "code" in error &&
+          error.code === "P2002"
+        ) {
+          duplicates += 1;
+          replay = true;
+          if (!uiSource(event.source)) continue;
+          // A crash after event persistence must not prevent correlation on replay.
+          row = await db.securityFusionEvent.findUniqueOrThrow({
+            where: {
+              source_sourceEventId: {
+                source: event.source,
+                sourceEventId: event.sourceEventId,
+              },
+            },
+          });
+        } else throw error;
+      }
+      if (!replay) stored += 1;
+      const entityIds: string[] = [];
+      const identity = agentIdentityFromAttributes(event.attributes);
+      const derivedAgent = derivedMagnusAgentEntity(event, identity);
+      for (const ref of derivedAgent ? [...event.entities, derivedAgent] : event.entities)
+        entityIds.push(await upsertEntity(row.id, row.observedAt, ref, identity));
+      const caseId = uiSource(event.source)
+        ? await correlateUiLogin(event, row.id, entityIds)
+        : await correlate(event, row.id, entityIds);
+      if (caseId) caseIds.add(caseId);
+      lastEventAt.set(event.source, row.observedAt);
     }
-    if (!replay) stored += 1;
-    const entityIds: string[] = [];
-    const identity = agentIdentityFromAttributes(event.attributes);
-    const derivedAgent = derivedMagnusAgentEntity(event);
-    for (const ref of derivedAgent ? [...event.entities, derivedAgent] : event.entities)
-      entityIds.push(await upsertEntity(row.id, row.observedAt, ref, identity));
-    const caseId = uiSource(event.source)
-      ? await correlateUiLogin(event, row.id, entityIds)
-      : await correlate(event, row.id, entityIds);
-    if (caseId) caseIds.add(caseId);
-    await db.securityFusionSourceState.upsert({
-      where: { source: event.source },
-      create: {
-        id: event.source,
-        source: event.source,
-        status: "healthy",
-        lastEventAt: row.observedAt,
-        lastSuccessAt: new Date(),
-      },
-      update: {
-        status: "healthy",
-        lastEventAt: row.observedAt,
-        lastSuccessAt: new Date(),
-        lastError: null,
-      },
-    });
+  } catch (error) {
+    // Events stored before the failure still mark their source, as they always have.
+    await markSourcesHealthy(db, lastEventAt).catch(() => undefined);
+    throw error;
   }
+  await markSourcesHealthy(db, lastEventAt);
   // A key is a source, or `<installationId>:<source>` for one installation's cursor of a suite
   // audit product: its own row, holding the checkpoint only (see SOURCE_ROWS).
   for (const [key, checkpoint] of Object.entries(batch.checkpoints ?? {})) {
@@ -881,103 +907,6 @@ export async function ingestSecurityFusionBatch(
     });
   }
   return { stored, duplicates, rejected, caseIds: [...caseIds] };
-}
-
-export function isSecurityRelevantServiceStatus(
-  status: string | undefined,
-): boolean {
-  return status === "failed" || status === "inactive";
-}
-
-export async function ingestMagnusServiceHealth(
-  nodeId: string,
-  nodeName: string,
-  services: Array<{ name?: string; status?: string }>,
-): Promise<void> {
-  const observedAt = new Date();
-  const db = getDb();
-  if (
-    observedAt.getTime() - lastMagnusSourceStateTouchAt >=
-    MAGNUS_SOURCE_STATE_TOUCH_INTERVAL_MS
-  ) {
-    // Heartbeats arrive from the whole fleet every 30 seconds. Source state is
-    // fleet-wide, so touching the same row for every node only creates row-lock
-    // and vacuum churn without improving its freshness signal.
-    lastMagnusSourceStateTouchAt = observedAt.getTime();
-    try {
-      await db.securityFusionSourceState.upsert({
-        where: { source: "magnus" },
-        create: {
-          id: "magnus",
-          source: "magnus",
-          status: "healthy",
-          lastSuccessAt: observedAt,
-        },
-        update: {
-          status: "healthy",
-          lastSuccessAt: observedAt,
-          lastErrorAt: null,
-          lastError: null,
-        },
-      });
-    } catch (error) {
-      lastMagnusSourceStateTouchAt = 0;
-      throw error;
-    }
-  }
-  const degraded = services.filter(
-    (service) =>
-      service.name && isSecurityRelevantServiceStatus(service.status),
-  );
-  if (degraded.length === 0) return;
-  const day = observedAt.toISOString().slice(0, 10);
-  const candidates = degraded.slice(0, 50).map((service) => {
-    const sourceEventId = `${nodeId}:${service.name}:${service.status}:${day}`;
-    return { service, sourceEventId };
-  });
-  const existing = await db.securityFusionEvent.findMany({
-    where: {
-      source: "magnus",
-      sourceEventId: {
-        in: candidates.map(({ sourceEventId }) => sourceEventId),
-      },
-    },
-    select: { sourceEventId: true },
-  });
-  const existingIds = new Set(existing.map((event) => event.sourceEventId));
-  const unseen = candidates.filter(
-    ({ sourceEventId }) => !existingIds.has(sourceEventId),
-  );
-  if (unseen.length === 0) return;
-  await ingestSecurityFusionBatch({
-    schemaVersion: "1.0",
-    collectorId: "magnus-control-api",
-    sentAt: observedAt.toISOString(),
-    events: unseen.map(({ service, sourceEventId }) => {
-      return {
-        schemaVersion: "1.0",
-        eventId: sha256(`magnus:${sourceEventId}`),
-        source: "magnus",
-        sourceEventId,
-        kind: "magnus.service.health",
-        observedAt: observedAt.toISOString(),
-        severity: service.status === "failed" ? "high" : "medium",
-        confidence: 0.88,
-        summary: `${service.name} reported ${service.status} on ${nodeName}`,
-        entities: [
-          { type: "host", value: nodeName },
-          { type: "service", value: service.name!, label: service.name! },
-        ],
-        attributes: { nodeId, serviceStatus: service.status },
-        evidence: [
-          {
-            sourceLocator: `magnus-heartbeat:${nodeId}:${day}`,
-            mediaType: "application/json",
-          },
-        ],
-      };
-    }),
-  });
 }
 
 export async function saveInvestigation(

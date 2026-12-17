@@ -1,6 +1,7 @@
 /** Server-only scenario and rubric. Never import into the console or contracts. */
 import { securityFusionEventSchema, type LabAssessment, type LabEvaluation } from '@cindertrace/contracts';
-import { canonicalJson, sha256 } from './security-fusion-service.js';
+import { sha256 } from './security-fusion-service.js';
+import { canonicalJson } from '../utils/canonical-json.js';
 
 const definitions = [
   { key: 'failures', stage: 1, kind: 'endpoint.authentication.failure', summary: 'Twelve failed logins for the application account from the automation runner.', attributes: { failedAttempts: 12, origin: 'runner.example.com', account: 'operator@example.com', session: 'automation-retries', firstMinute: 0, lastMinute: 2 } },

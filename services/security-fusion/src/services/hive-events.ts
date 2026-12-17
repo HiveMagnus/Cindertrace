@@ -17,12 +17,11 @@ import { HttpError } from "../middleware/error-handler.js";
  * already stores: case activity (case transitions, approval decisions, containment results)
  * and containment approval requests. Nothing is written for the feed.
  */
-export const HIVE_EVENT_PRODUCT = "cindertrace";
-export const HIVE_EVENT_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
+const HIVE_EVENT_PRODUCT = "cindertrace";
+const HIVE_EVENT_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 /** Rows read at one instant: ties at a page boundary are read whole, up to this bound. */
 const MAX_ROWS_AT_INSTANT = 1000;
 
-export { CINDERTRACE_HIVE_EVENT_TYPES };
 export type CindertraceHiveEventType = (typeof CINDERTRACE_HIVE_EVENT_TYPES)[number];
 
 /** Case activity kinds that become events. `case.updated` counts only when it closes a case. */
@@ -100,7 +99,7 @@ function activityWhere() {
   };
 }
 
-export function prismaHiveEventStore(): HiveEventStore {
+function prismaHiveEventStore(): HiveEventStore {
   const db = getDb();
   const activitySelect = { id: true, caseId: true, kind: true, detailJson: true, createdAt: true } as const;
   const approvalSelect = { id: true, actionId: true, createdAt: true } as const;
@@ -259,7 +258,7 @@ function actionLabel(action: ActionRow | undefined): string {
   return (action && ACTION_LABELS[action.kind]) ?? "Containment";
 }
 
-export function caseLink(caseId: string) {
+function caseLink(caseId: string) {
   return { product: HIVE_EVENT_PRODUCT, path: `/security-fusion/cases/${encodeURIComponent(caseId)}` };
 }
 
@@ -300,7 +299,7 @@ function base(
 }
 
 /** The event for one case activity row, or null for rows the feed does not serve. */
-export function activityEvent(row: ActivityRow, context: Context): HiveEvent | null {
+function activityEvent(row: ActivityRow, context: Context): HiveEvent | null {
   const info = detail(row.detailJson);
   let type = ACTIVITY_TYPES[row.kind];
   if (row.kind === "case.updated") {
@@ -367,7 +366,7 @@ export function activityEvent(row: ActivityRow, context: Context): HiveEvent | n
 }
 
 /** The event for one containment approval request. */
-export function approvalEvent(row: ApprovalRow, context: Context): HiveEvent | null {
+function approvalEvent(row: ApprovalRow, context: Context): HiveEvent | null {
   const action = context.actions.get(row.actionId);
   if (!action) return null;
   const label = actionLabel(action);
@@ -395,7 +394,7 @@ function after(event: HiveEvent, position: Position | undefined): boolean {
   return time > position.time || (time === position.time && event.id > position.id);
 }
 
-export function hiveEventCursor(event: HiveEvent): string {
+function hiveEventCursor(event: HiveEvent): string {
   return encodeCursor({ t: event.occurredAt, id: event.id });
 }
 

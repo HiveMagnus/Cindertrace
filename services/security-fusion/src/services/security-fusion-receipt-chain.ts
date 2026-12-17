@@ -3,6 +3,7 @@ import { appendFile, chmod, lstat, mkdir, open } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { Prisma } from "../db/index.js";
 import { getDb } from "../db/index.js";
+import { canonicalJson } from "../utils/canonical-json.js";
 
 export type DeletionReceiptInput = {
   resourceType: string;
@@ -18,17 +19,6 @@ type ChainHead = {
   headSha256: string | null;
   chainSequence: number;
 };
-
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.entries(value as Record<string, unknown>)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
 
 export function deletionReceiptHash(
   input: DeletionReceiptInput,

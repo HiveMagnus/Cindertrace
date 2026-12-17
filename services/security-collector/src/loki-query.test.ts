@@ -24,6 +24,18 @@ describe('Loki timestamp boundary', () => {
     expect(lokiFingerprint(timestamp, lines[0]!, {host:'gateway-1'})).toBe(entries.find(entry => entry.line === lines[0])?.fingerprint);
   });
 
+  it('fingerprints each entry over its stream labels in sorted order', async () => {
+    const labels = { job: 'syslog', host: 'gateway-1', app: 'firewall' };
+    const entries = await fetchCompleteLokiWindow('https://logs.example.invalid', '{}', 1n, 2n, 1000, async () => ({
+      status: 'success', data: { result: [{ stream: labels, values: [['1000', 'event-a'], ['1001', 'event-b']] }] },
+    }));
+    expect(entries.map(entry => entry.fingerprint)).toEqual([
+      lokiFingerprint('1000', 'event-a', { host: 'gateway-1', app: 'firewall', job: 'syslog' }),
+      lokiFingerprint('1001', 'event-b', labels),
+    ]);
+    expect(entries[0]!.fingerprint).toBe('e8f3a06b6ad1f8b393618b88973b54336bae6311b2ae111c3a6d422d8e9ff4bd');
+  });
+
   it('refuses to advance when a timestamp exceeds the bounded page ceiling', async () => {
     const fetchPage = async (url: URL) => ({ status: 'success', data: { result: [{ stream: {host:'gateway-1'},
       values: Array.from({length:Number(url.searchParams.get('limit'))}, (_, i) => ['1780000000000000000', `event-${i}`]) }] } });

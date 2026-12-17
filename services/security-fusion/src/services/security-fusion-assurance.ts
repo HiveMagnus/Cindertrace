@@ -90,7 +90,11 @@ type CaseEvent = { id: string; source: string; observedAt: Date; integritySha256
 type SourceState = { source: string; status: string; lastSuccessAt: Date | null };
 type EvidenceDb = ReturnType<typeof getDb> | Prisma.TransactionClient;
 
-export function canonicalJson(value: unknown): string {
+/**
+ * The assurance packets' canonical JSON. Unlike utils/canonical-json.ts it writes a date as its
+ * ISO string and `undefined` as `null`; stored packet digests depend on that, so the two stay separate.
+ */
+function canonicalJson(value: unknown): string {
   if (value instanceof Date) return JSON.stringify(value.toISOString());
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
   if (value && typeof value === "object") return `{${Object.entries(value as Record<string, unknown>)
@@ -395,7 +399,7 @@ export function validateStoredClosure(
   return row;
 }
 
-export async function requireCurrentVerifiedClosure(caseId: string, db: EvidenceDb = getDb()) {
+async function requireCurrentVerifiedClosure(caseId: string, db: EvidenceDb = getDb()) {
   const evidence = await caseEvidence(caseId, db);
   const row = await db.securityFusionAssurancePacket.findFirst({ where: { caseId, kind: "closure" }, orderBy: { revision: "desc" } });
   return validateStoredClosure(row, evidence.caseStateSha256);

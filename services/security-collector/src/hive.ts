@@ -10,10 +10,10 @@ import {
 } from "./service-tokens.js";
 
 /** The scopes of Hive's public `security-exporter` client. */
-export const HIVE_SECURITY_SCOPE = "iam:audit:read router:security-events:read";
+const HIVE_SECURITY_SCOPE = "iam:audit:read router:security-events:read";
 
 /** `<iam>/api/v1`, accepting a base that already ends in `/api/v1`. */
-export function hiveIamApi(iamUrl: string): string {
+function hiveIamApi(iamUrl: string): string {
   const base = iamUrl.replace(/\/$/, "");
   return base.endsWith("/api/v1") ? base : base + "/api/v1";
 }

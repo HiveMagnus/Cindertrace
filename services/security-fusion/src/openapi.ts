@@ -14,7 +14,7 @@ import { securityFusionRouter } from "./routes/security-fusion.js";
 import { adminDecisionSchema } from "./services/approval-decisions.js";
 import { sentiApprovalAssertionSchema } from "./security/senti-approval.js";
 /** Lists served newest first, a page at a time (routes/pagination.ts). */
-export const pagedListPaths = ["/cases", "/events", "/entities", "/evidence", "/deletion-receipts"];
+const pagedListPaths = ["/cases", "/events", "/entities", "/evidence", "/deletion-receipts"];
 const pageQuery = [
   {
     name: "cursor",
