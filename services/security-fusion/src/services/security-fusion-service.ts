@@ -608,13 +608,13 @@ async function correlate(
       0,
       SECURITY_FUSION_RETENTION_POLICY.maxCaseEntities - entityCount,
     );
-    for (const entityId of entityIds.slice(0, remainingEntitySlots)) {
-      await tx.securityFusionCaseEntity.upsert({
-        where: { caseId_entityId: { caseId: caseRow.id, entityId } },
-        create: { caseId: caseRow.id, entityId },
-        update: {},
+    // One insert for the event's entities; an entity the case already holds is left as it is.
+    const linkedEntityIds = entityIds.slice(0, remainingEntitySlots);
+    if (linkedEntityIds.length > 0)
+      await tx.securityFusionCaseEntity.createMany({
+        data: linkedEntityIds.map((entityId) => ({ caseId: caseRow.id, entityId })),
+        skipDuplicates: true,
       });
-    }
     await tx.securityFusionCase.update({
       where: { id: caseRow.id },
       data: { evidenceAcceptedCount: { increment: 1 } },

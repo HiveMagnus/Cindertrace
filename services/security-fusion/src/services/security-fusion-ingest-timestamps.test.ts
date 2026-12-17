@@ -34,6 +34,16 @@ function fakeDb(fail: (model: string, method: string, args: any) => boolean = ()
       findMany: async ({ where, take }: Row = {}) =>
         rows.filter((row) => matches(row, where)).slice(0, take ?? Infinity),
       count: async ({ where }: Row = {}) => rows.filter((row) => matches(row, where)).length,
+      // `skipDuplicates`: a row with the same values is already there.
+      createMany: async ({ data, skipDuplicates }: Row) => {
+        let count = 0;
+        for (const item of data as Row[]) {
+          if (skipDuplicates && rows.some((row) => Object.entries(item).every(([key, value]) => row[key] === value))) continue;
+          rows.push({ id: `${model}-${++sequence}`, ...item });
+          count++;
+        }
+        return { count };
+      },
       upsert: async ({ where, create, update }: Row) => {
         const row = rows.find((item) => matches(item, where));
         if (row) return Object.assign(row, update);
