@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Internal cleanup: ingest writes each source's state once per batch instead of once per
+  event, and unused code and dependencies are removed. No behaviour change.
+
 ## [0.14.2] - 2026-12-16
 
 - Update the shared Hive Common dependency in the security API to 0.13.0.
