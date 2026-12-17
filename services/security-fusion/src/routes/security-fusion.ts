@@ -73,7 +73,7 @@ const SOURCE_STALE_MS = Math.max(
   Number(process.env["SECURITY_FUSION_SOURCE_STALE_MS"]) || 5 * 60_000,
   60_000,
 );
-export const SECURITY_FUSION_CASE_DETAIL_LIMITS = {
+const SECURITY_FUSION_CASE_DETAIL_LIMITS = {
   events: 250,
   entities: 250,
   activity: 250,
@@ -185,7 +185,7 @@ function serializeSourceState<
   return row;
 }
 
-export function serializeSecurityFusionEvent(
+function serializeSecurityFusionEvent(
   row: Record<string, unknown>,
   includeEvidenceAttributes: boolean,
 ): Record<string, unknown> {
@@ -769,7 +769,7 @@ securityFusionRouter.get("/cases", async (c) => {
   });
 });
 
-export async function loadSecurityFusionCaseDetail(
+async function loadSecurityFusionCaseDetail(
   caseId: string,
   includeEvidence: boolean,
 ) {
@@ -1317,7 +1317,7 @@ securityFusionRouter.post(
   },
 );
 
-export const RELEASE_DISPATCH_WAIT_MS = 10_000;
+const RELEASE_DISPATCH_WAIT_MS = 10_000;
 /** Wait for `work` (ignoring its outcome) or `ms`, whichever comes first. */
 export async function settleWithin(work: Promise<unknown>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;

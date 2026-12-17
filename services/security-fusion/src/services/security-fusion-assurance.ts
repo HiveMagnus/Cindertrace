@@ -399,7 +399,7 @@ export function validateStoredClosure(
   return row;
 }
 
-export async function requireCurrentVerifiedClosure(caseId: string, db: EvidenceDb = getDb()) {
+async function requireCurrentVerifiedClosure(caseId: string, db: EvidenceDb = getDb()) {
   const evidence = await caseEvidence(caseId, db);
   const row = await db.securityFusionAssurancePacket.findFirst({ where: { caseId, kind: "closure" }, orderBy: { revision: "desc" } });
   return validateStoredClosure(row, evidence.caseStateSha256);

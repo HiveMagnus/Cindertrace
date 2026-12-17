@@ -115,7 +115,7 @@ export function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-export function canonicalEntity(type: string, value: string): string {
+function canonicalEntity(type: string, value: string): string {
   // Agent values are exact: actor IDs are lowercase by format; node and profile IDs keep their case.
   if (type === "agent") return value.trim();
   const normalized = value.trim().toLowerCase();

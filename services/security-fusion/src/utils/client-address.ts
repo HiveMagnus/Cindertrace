@@ -26,7 +26,7 @@ import { normalizeIpAddress } from "./ip.js";
  * Its trusted-proxy set is synchronous and takes no host names, so the trust of
  * each address it may consult is settled here first (host names through DNS).
  */
-export const DEFAULT_TRUSTED_PROXIES = "loopback";
+const DEFAULT_TRUSTED_PROXIES = "loopback";
 const MAX_FORWARDED_HOPS = 32;
 const HOST_TTL_MS = 30_000;
 const HOST_MISS_RETRY_MS = 5_000;
@@ -123,7 +123,7 @@ export function parseTrustedProxies(
 }
 
 let cached: { value: string | undefined; proxies: TrustedProxies } | undefined;
-export function trustedProxies(env: NodeJS.ProcessEnv = process.env): TrustedProxies {
+function trustedProxies(env: NodeJS.ProcessEnv = process.env): TrustedProxies {
   const value = env["CINDERTRACE_TRUSTED_PROXIES"];
   if (!cached || cached.value !== value)
     cached = { value, proxies: parseTrustedProxies(value) };
@@ -131,7 +131,7 @@ export function trustedProxies(env: NodeJS.ProcessEnv = process.env): TrustedPro
 }
 
 /** The Node socket peer, or "" outside the Node adapter (tests using app.request). */
-export function socketPeerAddress(c: Context): string {
+function socketPeerAddress(c: Context): string {
   try {
     return normalizeIpAddress(getConnInfo(c).remote.address ?? "");
   } catch {

@@ -5,10 +5,10 @@ import {
 } from "@cindertrace/contracts";
 import { HttpError } from "../middleware/error-handler.js";
 
-export const SECURITY_FUSION_MAX_BATCH_BYTES = 262_144;
-export const SECURITY_FUSION_MAX_EVENT_BYTES = 32_768;
-export const SECURITY_FUSION_MAX_EVENTS = 100;
-export const SECURITY_FUSION_MAX_NESTING_DEPTH = 8;
+const SECURITY_FUSION_MAX_BATCH_BYTES = 262_144;
+const SECURITY_FUSION_MAX_EVENT_BYTES = 32_768;
+const SECURITY_FUSION_MAX_EVENTS = 100;
+const SECURITY_FUSION_MAX_NESTING_DEPTH = 8;
 /**
  * Earliest event time ingest accepts. Zero times such as `0001-01-01T00:00:00Z`
  * (the Go and .NET zero value) and the Unix epoch fall below it.

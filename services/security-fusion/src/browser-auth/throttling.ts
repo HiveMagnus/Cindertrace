@@ -19,7 +19,7 @@ const ACCOUNT_DELAY_AFTER = 5;
 const MAX_ACCOUNT_DELAY_MS = 2_000;
 const SLOT_LEASE_MS = 30_000;
 /** A refused client is reported once per interval, not once per request. */
-export const REFUSAL_NOTE_INTERVAL_MS = 60_000;
+const REFUSAL_NOTE_INTERVAL_MS = 60_000;
 
 // RELAX_AUTH_LIMITS is a runtime-only testing mode: the same keys and admission
 // flow run with a very high ceiling and no retry delay.

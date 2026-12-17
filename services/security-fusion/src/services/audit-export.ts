@@ -26,7 +26,7 @@ function details(entry: AuditLogEntry): Record<string, string | number | boolean
   return { ...auditDetails(entry.details ?? {}, { maxBytes: MAX_DETAILS_BYTES - 64 }), chain: entry.verificationState ?? "invalid" };
 }
 
-export function auditRecord(entry: AuditLogEntry): CindertraceAuditRecord {
+function auditRecord(entry: AuditLogEntry): CindertraceAuditRecord {
   return {
     id: `cindertrace:audit:${entry.id}`,
     product: "cindertrace",

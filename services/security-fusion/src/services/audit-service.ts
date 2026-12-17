@@ -110,7 +110,7 @@ let appendQueue: Promise<void> = Promise.resolve();
  * every chain forgeable. Resolve the dedicated secret lazily so unit tests can
  * import sanitization helpers without configuring production state.
  */
-export function resolveAuditHmacSecret(): string {
+function resolveAuditHmacSecret(): string {
   const secret = process.env["AUDIT_HMAC_SECRET"] ?? "";
   if (secret.length < 32) {
     throw new Error(

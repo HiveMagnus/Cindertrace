@@ -5,7 +5,7 @@ import { authMiddleware, getUser } from "../middleware/auth.js";
 import { HttpError } from "../middleware/error-handler.js";
 import { exportAuditRecords } from "../services/audit-export.js";
 
-export const AUDIT_EXPORT_ACTOR = "service:audit-export";
+const AUDIT_EXPORT_ACTOR = "service:audit-export";
 
 /**
  * `GET /api/v1/audit/export?after=&limit=`: Cindertrace's own audit as HiveAuditRecord v1.
