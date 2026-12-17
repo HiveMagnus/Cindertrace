@@ -791,6 +791,7 @@ export async function loadSecurityFusionCaseDetail(
     assurancePackets,
     actions,
     relationshipRows,
+    labRun,
   ] = await Promise.all([
     getDb().securityFusionCaseEvent.findMany({
       where: { caseId },
@@ -832,6 +833,7 @@ export async function loadSecurityFusionCaseDetail(
       orderBy: { createdAt: "desc" },
       take: SECURITY_FUSION_CASE_DETAIL_LIMITS.relationships + 1,
     }),
+    getDb().securityFusionLabRun.findUnique({ where: { caseId }, select: { id: true } }),
   ]);
   const relationshipsTruncated =
     relationshipRows.length > SECURITY_FUSION_CASE_DETAIL_LIMITS.relationships;
@@ -897,7 +899,7 @@ export async function loadSecurityFusionCaseDetail(
           expiresAt: row.expiresAt,
           restricted: true,
         })),
-    labRunId: (await getDb().securityFusionLabRun.findUnique({ where: { caseId }, select: { id: true } }))?.id ?? null,
+    labRunId: labRun?.id ?? null,
     investigations: investigations.map((row) => ({
       ...row,
       draft: json(row.draftJson),
