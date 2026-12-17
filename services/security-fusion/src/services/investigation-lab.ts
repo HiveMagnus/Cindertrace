@@ -7,7 +7,8 @@ import {
 import { getDb, type Prisma } from '../db/index.js';
 import { HttpError } from '../middleware/error-handler.js';
 import { sanitizeDetails } from './audit-service.js';
-import { canonicalJson, sha256 } from './security-fusion-service.js';
+import { sha256 } from './security-fusion-service.js';
+import { canonicalJson } from '../utils/canonical-json.js';
 import { evaluateLab, labClaims, labEvents, labTargets, labTeachingNotes, stageTitles, LAB_RUBRIC_SHA256, LAB_SCENARIO_SHA256 } from './investigation-lab-scenario.js';
 
 type Tx = Prisma.TransactionClient;

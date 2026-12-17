@@ -26,6 +26,14 @@ describe("Security Fusion deletion receipt chain", () => {
     expect(deletionReceiptHash(input, first, 3)).not.toBe(second);
   });
 
+  it("keeps the receipt hashes stored chains were written with", () => {
+    const first = deletionReceiptHash(input, null, 1);
+    expect(first).toBe("59479480805c0cd57b3c1c5b9e30ab06b60f695a9f510f408ef03074f1795c80");
+    expect(deletionReceiptHash(input, first, 2)).toBe(
+      "b5b152265e74a2ee4055d3ee7387afc8e99dffe57017d00e929b89bf670c9d5a",
+    );
+  });
+
   it("detects receipt field tampering", () => {
     const expected = deletionReceiptHash(input, null, 1);
     expect(

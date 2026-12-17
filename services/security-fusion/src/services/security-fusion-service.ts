@@ -38,6 +38,7 @@ import {
 } from "./agent-entities.js";
 import { inventoryAnchorKeys } from "./host-aliases.js";
 import { caseNotificationMessage } from "../utils/chat-text.js";
+import { canonicalJson } from "../utils/canonical-json.js";
 
 const severityRank: Record<string, number> = {
   info: 0,
@@ -108,17 +109,6 @@ export function boundSecurityFusionRelationships<T>(
 
 function rank(severity: string): number {
   return severityRank[severity] ?? 0;
-}
-
-export function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.entries(value as Record<string, unknown>)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
 }
 
 export function sha256(value: string): string {
