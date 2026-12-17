@@ -118,6 +118,24 @@ async function jsonBody(c: Context<AppVariables>): Promise<unknown> {
   }
 }
 
+/** A signed request's raw body as JSON, or a 400 for a body that is not JSON. */
+function rawJsonBody(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, "VALIDATION_ERROR", "Invalid JSON body");
+  }
+}
+
+/** A failed schema parse as a 400, its issue messages joined. */
+function validationError(error: z.ZodError): HttpError {
+  return new HttpError(
+    400,
+    "VALIDATION_ERROR",
+    error.issues.map((issue) => issue.message).join("; "),
+  );
+}
+
 /** A whole-number query value within bounds; anything else is the fallback. */
 export function boundedQueryInteger(
   raw: string | undefined,
@@ -289,23 +307,13 @@ securityFusionRouter.post("/ingest/events", async (c) => {
   const raw = await c.req.text();
   const credential = await verifyIngest(c, raw);
   try {
-    let parsedJson: unknown;
-    try {
-      parsedJson = JSON.parse(raw);
-    } catch {
-      throw new HttpError(400, "VALIDATION_ERROR", "Invalid JSON body");
-    }
+    const parsedJson = rawJsonBody(raw);
     validateSecurityFusionBatchEnvelope(
       parsedJson,
       Buffer.byteLength(raw, "utf8"),
     );
     const parsed = securityFusionEventBatchSchema.safeParse(parsedJson);
-    if (!parsed.success)
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        parsed.error.issues.map((issue) => issue.message).join("; "),
-      );
+    if (!parsed.success) throw validationError(parsed.error);
     if (parsed.data.collectorId !== credential.collectorId) {
       throw new HttpError(
         403,
@@ -392,20 +400,8 @@ securityFusionRouter.get("/ingest/checkpoints", async (c) => {
 securityFusionRouter.post("/ingest/source-status", async (c) => {
   const raw = await c.req.text();
   const credential = await verifyIngest(c, raw);
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(raw);
-  } catch {
-    throw new HttpError(400, "VALIDATION_ERROR", "Invalid JSON body");
-  }
-  const parsed = securityFusionSourceReportSchema.safeParse(parsedJson);
-  if (!parsed.success) {
-    throw new HttpError(
-      400,
-      "VALIDATION_ERROR",
-      parsed.error.issues.map((issue) => issue.message).join("; "),
-    );
-  }
+  const parsed = securityFusionSourceReportSchema.safeParse(rawJsonBody(raw));
+  if (!parsed.success) throw validationError(parsed.error);
   if (parsed.data.collectorId !== credential.collectorId) {
     throw new HttpError(
       403,
@@ -1020,12 +1016,7 @@ securityFusionRouter.post(
     const parsed = securityFusionInvestigationDraftSchema.safeParse(
       await jsonBody(c),
     );
-    if (!parsed.success)
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        parsed.error.issues.map((issue) => issue.message).join("; "),
-      );
+    if (!parsed.success) throw validationError(parsed.error);
     const row = await saveInvestigation(
       c.req.param("id")!,
       getUser(c).userId,
@@ -1181,12 +1172,7 @@ securityFusionRouter.post(
       ...((await jsonBody(c)) as object | null),
       caseId: c.req.param("id"),
     });
-    if (!parsed.success)
-      throw new HttpError(
-        400,
-        "VALIDATION_ERROR",
-        parsed.error.issues.map((issue) => issue.message).join("; "),
-      );
+    if (!parsed.success) throw validationError(parsed.error);
     const node = await validateActionTarget({
       nodeId: parsed.data.nodeId,
       kind: parsed.data.kind,
