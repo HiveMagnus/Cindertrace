@@ -20,8 +20,8 @@ jobs:
       packages: write
       attestations: write
       id-token: write
-    uses: HiveMagnus/Hive/.github/workflows/product-runtime-rebuild.yml@2af84decf0098276aba3c424e6ade8c453a7ba9a
+    uses: HiveMagnus/Hive/.github/workflows/product-runtime-rebuild.yml@a0a8f4445b5ca500d0353afcba10e4f68255784b
     with:
-      node-version: '26.15.0'
+      node-version: '26.15.1'
       images: >-
-        [{"name":"cindertrace","version":"0.14.2","file":"Dockerfile"}]
+        [{"name":"cindertrace","version":"0.14.2","file":"Dockerfile","revision":"c30ee4031b72bd0093af1c614673dd7eced0a5fc","buildArgs":"RUNTIME_IMAGE=ghcr.io/hivemagnus/hive-node-runtime:26.15.1-1@sha256:14e2fc452bcad0b0a343da1286384710b0046c3911e6e09202ff632e410ef2cc"}]
