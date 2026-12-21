@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Standalone upgrades recognize digest-pinned HiveXUI Ops images alongside the full
+  image. The Compose default remains unchanged.
+
 - Internal cleanup: ingest writes each source's state once per batch instead of once per
   event, and unused code and dependencies are removed. No behaviour change.
 

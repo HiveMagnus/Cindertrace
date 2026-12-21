@@ -11,12 +11,13 @@
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { composeUiImage } from './upgrade-policy.mjs';
 
 const root = new URL('..', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 const json = (path) => JSON.parse(read(path));
 
-const composeHiveXUI = () => /ghcr\.io\/(?:cheftaco|hivemagnus)\/hivexui:(\d+\.\d+\.\d+)@sha256:/.exec(read('compose.yaml'))?.[1];
+const composeHiveXUI = () => /:(\d+\.\d+\.\d+)@sha256:/.exec(composeUiImage(read('compose.yaml')))?.[1];
 
 /**
  * This repository's facts: its product name and version, the image and npm names it publishes,
