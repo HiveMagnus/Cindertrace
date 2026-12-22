@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, rmSync, readFileSync, statSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ComposeInstallation, uiImagePlan, withoutKeys } from "./upgrade-compose.mjs";
@@ -150,5 +151,39 @@ test("the upgrade stops a scheduled backup service and starts it again only if i
     assert.deepEqual(calls, [{ file: "/before.json", args: ["--profile", "collector", "up", "-d", "--no-build", "--pull", "never", "--no-deps", "collector"] }]);
   } finally {
     rmSync(root, { recursive: true });
+  }
+});
+
+test("a private umask preserves public runtime modes inside a private upgrade record", async () => {
+  const root = mkdtempSync(join(tmpdir(), "compose-upgrade-"));
+  try {
+    const env = { PATH: process.env.PATH, HOME: root };
+    const git = (...args) => execFileSync("git", args, { cwd: root, env, encoding: "utf8" }).trim();
+    git("init", "--quiet");
+    git("config", "tar.umask", "0077");
+    mkdirSync(join(root, "scripts"));
+    writeFileSync(join(root, "scripts", "backup.mjs"), "export {};\n");
+    writeFileSync(join(root, "scripts", "launcher"), "#!/bin/sh\n");
+    git("add", "scripts");
+    git("update-index", "--chmod=+x", "scripts/launcher");
+    const revision = git("write-tree");
+    writeFileSync(join(root, "compose.yaml"), "image: ${CINDERTRACE_IMAGE:-cindertrace:local}\n");
+    writeFileSync(join(root, ".env"), "CINDERTRACE_IMAGE=cindertrace:local\n", { mode: 0o600 });
+    const directory = mkdtempSync(join(root, "record-"));
+    const install = new ComposeInstallation(root, async (args, { input, binary } = {}) => {
+      if (args[0] === "docker") throw new Error("snapshot complete");
+      return execFileSync("sh", ["-c", 'umask 077; exec "$@"', "sh", ...args], {
+        cwd: root, env, input, encoding: binary ? "buffer" : "utf8",
+      });
+    });
+    await assert.rejects(install.prepare({}, { directory, revision }), /snapshot complete/);
+    const mode = (...parts) => statSync(join(directory, ...parts)).mode & 0o777;
+    assert.equal(mode(), 0o700);
+    assert.equal(mode("candidate-defaults.env"), 0o600);
+    assert.equal(mode("source", "scripts"), 0o755);
+    assert.equal(mode("source", "scripts", "backup.mjs"), 0o644);
+    assert.equal(mode("source", "scripts", "launcher"), 0o755);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
