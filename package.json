@@ -52,7 +52,8 @@
     "postcss": {
       ".": "8.5.32",
       "nanoid": "3.3.18"
-    }
+    },
+    "mysql2": "3.25.0"
   },
   "allowScripts": {
     "argon2@0.45.1": true,
