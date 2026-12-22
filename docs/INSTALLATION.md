@@ -16,7 +16,7 @@ Cindertrace has no UI of its own. A standalone installation serves
 Cindertrace's pages and signs in with the API's own local sign-in
 ([browser authentication](BROWSER_AUTH.md)):
 
-- `ui` runs the HiveXUI image pinned by digest (HiveXUI 0.25.1; override with `CINDERTRACE_UI_IMAGE`,
+- `ui` runs the HiveXUI Ops image pinned by digest (HiveXUI 0.31.0; override with `CINDERTRACE_UI_IMAGE`,
   HiveXUI 0.10.0 or later; the [managed upgrade](UPGRADING.md#the-hivexui-ui-image) moves it
   to each release's pin). It serves static files on port 8080 inside the Compose
   network only, as its own unprivileged account, read-only, with every capability

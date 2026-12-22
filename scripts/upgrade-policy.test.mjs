@@ -120,3 +120,10 @@ test("document and rehearsal checks read the exact full or Ops default from Comp
     assert.throws(() => composeUiImage(fixture.replace(image, image.split("@")[0])), /pin its HiveXUI/);
   }
 });
+
+test('standalone local mode uses the Ops image at an immutable digest', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { composeUiImage } = await import('./upgrade-policy.mjs');
+  assert.match(composeUiImage(readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8')),
+    /^ghcr[.]io\/hivemagnus\/hivexui-ops:[0-9]+[.][0-9]+[.][0-9]+@sha256:[0-9a-f]{64}$/);
+});
