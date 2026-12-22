@@ -6,7 +6,7 @@
   The application continues to use PostgreSQL.
 
 - Standalone upgrades recognize digest-pinned HiveXUI Ops images alongside the full
-  image. The Compose default remains unchanged.
+  image. Compose selects HiveXUI Ops 0.31.0 in local mode.
 
 - Internal cleanup: ingest writes each source's state once per batch instead of once per
   event, and unused code and dependencies are removed. No behaviour change.

@@ -56,7 +56,7 @@ image.
 The upgrade recognizes digest pins for the full image (`ghcr.io/hivemagnus/hivexui`)
 and the Ops image (`ghcr.io/hivemagnus/hivexui-ops`). A release can move between
 these images in either direction. Both use Cindertrace's local sign-in. The current
-[Compose default](../compose.yaml) stays on the full image. Existing full-image
+[Compose default](../compose.yaml) uses Ops in local mode. This keeps the same origin, session cookie and API isolation. Existing full-image
 installations using only a tag or the former registry path remain managed.
 
 An installation using a mirror, another repository or a tag-only Ops image keeps
