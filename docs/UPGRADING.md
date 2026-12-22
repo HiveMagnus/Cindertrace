@@ -51,10 +51,16 @@ the image the installation's `ui` service runs. When they differ, it pulls the r
 image before the downtime starts, records it as `CINDERTRACE_UI_IMAGE` in `.env` and
 restarts `ui` with the API and gateway; the upgrade only completes once `ui` is healthy
 on that image. A rollback restores the previous `.env` and starts `ui` on its previous
-image. The upgrade recognizes `ghcr.io/hivemagnus/hivexui` and its former registry path.
-An installation whose `ui` uses a custom image
-(a mirror or its own build) keeps it. The record says `kept-custom`, and you update that
-image yourself. The dry run and the final summary report the decision as `ui`
+image.
+
+The upgrade recognizes digest pins for the full image (`ghcr.io/hivemagnus/hivexui`)
+and the Ops image (`ghcr.io/hivemagnus/hivexui-ops`). A release can move between
+these images in either direction. Both use Cindertrace's local sign-in. The current
+[Compose default](../compose.yaml) stays on the full image. Existing full-image
+installations using only a tag or the former registry path remain managed.
+
+An installation using a mirror, another repository or a tag-only Ops image keeps
+its selection. The record says `kept-custom`, and you update that image yourself. The dry run and the final summary report the decision as `ui`
 (`updated`, `unchanged` or `kept-custom`).
 
 To build and inspect the plan before downtime:

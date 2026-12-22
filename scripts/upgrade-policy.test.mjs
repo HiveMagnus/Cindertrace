@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, statSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  composeUiImage,
   readEnvironment,
   renderEnvironment,
   pausedEnvironment,
@@ -108,4 +109,14 @@ test('lab schema release requires reviewed schema reconciliation before automati
   assert.equal(release.rollbackCompatible, false);
   // The version comes from package.json wherever release metadata is recorded.
   assert.equal(release.version, undefined);
+});
+
+test("document and rehearsal checks read the exact full or Ops default from Compose", () => {
+  const compose = readFileSync(new URL("../compose.yaml", import.meta.url), "utf8");
+  for (const edition of ["hivexui", "hivexui-ops"]) {
+    const image = "ghcr.io/hivemagnus/" + edition + ":0.31.0@sha256:" + "c".repeat(64);
+    const fixture = compose.replace(composeUiImage(compose), image);
+    assert.equal(composeUiImage(fixture), image);
+    assert.throws(() => composeUiImage(fixture.replace(image, image.split("@")[0])), /pin its HiveXUI/);
+  }
 });

@@ -15,7 +15,7 @@ import { resolve, join, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import https from "node:https";
 import { forbiddenPath } from "./privacy-policy.mjs";
-import { readEnvironment, renderEnvironment } from "./upgrade-policy.mjs";
+import { composeUiImage, readEnvironment, renderEnvironment } from "./upgrade-policy.mjs";
 assert.equal(
   process.env.CINDERTRACE_UPGRADE_TEST_CONFIRM,
   "disposable-installation",
@@ -120,9 +120,7 @@ try {
     process.env.CINDERTRACE_UPGRADE_BASE_IMAGE ?? "cindertrace:local";
   env.CINDERTRACE_UI_IMAGE = previousUi;
   writeFileSync(join(fixture, ".env"), renderEnvironment(env), { mode: 0o600 });
-  const releaseUi = /ghcr\.io\/hivemagnus\/hivexui:[0-9.]+@sha256:[a-f0-9]{64}/.exec(
-    readFileSync(join(fixture, "compose.yaml"), "utf8"),
-  )[0];
+  const releaseUi = composeUiImage(readFileSync(join(fixture, "compose.yaml"), "utf8"));
   assert.notEqual(releaseUi, previousUi);
   writeFileSync(
     join(fixture, "compose.override.yaml"),

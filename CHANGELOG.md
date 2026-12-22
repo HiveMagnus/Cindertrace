@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Pin the Prisma CLI dependency mysql2 to 3.25.0 for GHSA-f763-mv98-7rv9.
+  The application continues to use PostgreSQL.
+
+- Standalone upgrades recognize digest-pinned HiveXUI Ops images alongside the full
+  image. The Compose default remains unchanged.
+
 - Internal cleanup: ingest writes each source's state once per batch instead of once per
   event, and unused code and dependencies are removed. No behaviour change.
 

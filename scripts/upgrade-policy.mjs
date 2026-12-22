@@ -18,6 +18,21 @@ export const WRITE_FLAGS = [
   "SECURITY_RETENTION_ENABLED",
   "SECURITY_NOTIFICATIONS_ENABLED",
 ];
+
+// Only the full edition had a former registry path. Both full and Ops can host local sign-in.
+const uiPin = /^ghcr\.io\/(?:hivemagnus\/hivexui(?:-ops)?|cheftaco\/hivexui)(?::[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$/;
+
+export function isPinnedUi(image) {
+  return typeof image === "string" && uiPin.test(image);
+}
+
+/** Read the release default, ignoring comments and operator environment overrides. */
+export function composeUiImage(compose) {
+  const image = /^\s*image:\s*['"]?\$\{CINDERTRACE_UI_IMAGE:-([^}]+)\}['"]?\s*$/m.exec(compose)?.[1];
+  assert(isPinnedUi(image), "The release must pin its HiveXUI ui image by digest");
+  return image;
+}
+
 export function readEnvironment(text) {
   const result = {};
   for (const line of text.split("\n")) {

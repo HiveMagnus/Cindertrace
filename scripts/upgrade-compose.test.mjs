@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { ComposeInstallation } from "./upgrade-compose.mjs";
+import { ComposeInstallation, uiImagePlan, withoutKeys } from "./upgrade-compose.mjs";
 test("configuration inspection includes disabled profiles and resolves local state bindings", async () => {
   const root = mkdtempSync(join(tmpdir(), "compose-upgrade-"));
   try {
@@ -58,8 +58,7 @@ test("configuration inspection includes disabled profiles and resolves local sta
     rmSync(root, { recursive: true });
   }
 });
-test("the upgrade moves ui to the release's HiveXUI digest and keeps a custom image", async () => {
-  const { uiImagePlan, withoutKeys } = await import("./upgrade-compose.mjs");
+test("the upgrade moves ui to the release's HiveXUI digest and keeps a custom image", () => {
   const old = "ghcr.io/cheftaco/hivexui@sha256:" + "a".repeat(64);
   const next = "ghcr.io/cheftaco/hivexui:0.12.1@sha256:" + "b".repeat(64);
   assert.deepEqual(uiImagePlan(old, next), { decision: "updated", image: next });
@@ -73,6 +72,32 @@ test("the upgrade moves ui to the release's HiveXUI digest and keeps a custom im
     withoutKeys('A="1"\nCINDERTRACE_UI_IMAGE=x\nexport CINDERTRACE_UI_IMAGE_X=y\n# CINDERTRACE_UI_IMAGE=z\n', ["CINDERTRACE_UI_IMAGE"]),
     'A="1"\nexport CINDERTRACE_UI_IMAGE_X=y\n# CINDERTRACE_UI_IMAGE=z\n',
   );
+});
+test("the release can move between full and Ops images in either direction", () => {
+  const full = "ghcr.io/hivemagnus/hivexui:0.25.1@sha256:" + "a".repeat(64);
+  const ops = "ghcr.io/hivemagnus/hivexui-ops:0.31.0@sha256:" + "b".repeat(64);
+  const newerOps = "ghcr.io/hivemagnus/hivexui-ops:0.32.0@sha256:" + "c".repeat(64);
+  const digestOnly = "ghcr.io/hivemagnus/hivexui-ops@sha256:" + "d".repeat(64);
+  for (const [from, to] of [[full, ops], [ops, newerOps], [newerOps, full], [ops, digestOnly], [digestOnly, full]]) {
+    assert.deepEqual(uiImagePlan(from, to), { decision: "updated", image: to });
+  }
+  assert.deepEqual(uiImagePlan(ops, ops), { decision: "unchanged" });
+});
+
+test("only official digest-pinned Ops images enter managed upgrades", () => {
+  const ops = "ghcr.io/hivemagnus/hivexui-ops:0.31.0@sha256:" + "a".repeat(64);
+  for (const other of [
+    ops.replace("ghcr.io", "registry.example.com"),
+    ops.replace("hivemagnus", "example"),
+    ops.replace("hivemagnus", "cheftaco"),
+    ops.replace("-ops", "-ops-custom"),
+    ops.replace("-ops", "-agents"),
+    ops.split("@")[0],
+    ops.slice(0, -1),
+  ]) {
+    assert.deepEqual(uiImagePlan(other, ops), { decision: "kept-custom" });
+    assert.throws(() => uiImagePlan(ops, other), /pin its HiveXUI/);
+  }
 });
 test("activation writes and starts ui only when its image changes", async () => {
   const root = mkdtempSync(join(tmpdir(), "compose-upgrade-"));
