@@ -17,7 +17,7 @@
   "dependencies": {
     "@cindertrace/contracts": "0.15.0",
     "@cindertrace/integrations": "0.15.0",
-    "@hivemagnus/hive-common": "^0.13.0",
+    "@hivemagnus/hive-common": "^0.14.0",
     "@hono/node-server": "^2.1.8",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",

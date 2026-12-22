@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@cindertrace/contracts": "0.15.0",
-    "@hivemagnus/hive-common": "^0.13.0"
+    "@hivemagnus/hive-common": "^0.14.0"
   },
   "license": "Apache-2.0",
   "description": "Cindertrace collector"
