@@ -192,11 +192,14 @@ export class ComposeInstallation {
         .some((x) => x.startsWith("120000 ") || x.startsWith("160000 ")),
       "Source snapshots must not contain external links or submodules",
     );
-    const archive = await this.run(["git", "archive", record.revision], {
+    // Docker copies tracked scripts as root. Preserve public read and execute
+    // bits for the non-root service even under a restrictive operator umask.
+    // Only the reviewed Git tree gets these modes, inside a private record.
+    const archive = await this.run(["git", "-c", "tar.umask=0022", "archive", record.revision], {
       cwd: this.root,
       binary: true,
     });
-    await this.run(["tar", "-xf", "-", "-C", source], { input: archive });
+    await this.run(["tar", "--no-same-owner", "-xpf", "-", "-C", source], { input: archive });
     // The candidate's own defaults: without the installation's CINDERTRACE_UI_IMAGE, so the
     // HiveXUI image the release pins shows through.
     const candidateEnv = join(record.directory, "candidate-defaults.env");

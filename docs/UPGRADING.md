@@ -5,6 +5,13 @@ installation host. It keeps configuration,
 PostgreSQL, Redis, evidence, audit, and collector state outside the replacement
 application. Upgrade records and diagnostics are private; never publish them.
 
+When upgrading from a release before 0.15.0, use the 0.15.0 or newer upgrade
+tooling from a separate trusted checkout. Earlier releases could copy runtime
+scripts into the image with mode 0600 under a restrictive umask. If preparation
+fails with a permission error reading `/app/scripts/backup.mjs`, inspect the
+upgrade record before starting a new review. Leave the private permissions on
+the installation and its credentials intact.
+
 ## Choose a version
 
 Use a reviewed release and resolve its tag to an immutable commit in your trusted

@@ -23,6 +23,5 @@ jobs:
     uses: HiveMagnus/Hive/.github/workflows/product-runtime-rebuild.yml@a0a3fe683019a3c0e9cf5caf14133867fc9387f5
     with:
       node-version: '26.15.1'
-      rebuild-number: '2'
       images: >-
-        [{"name":"cindertrace","version":"0.14.2","file":"Dockerfile"}]
+        [{"name":"cindertrace","version":"0.15.0","file":"Dockerfile"}]

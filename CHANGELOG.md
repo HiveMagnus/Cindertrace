@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-22
+
+- Keep public scripts readable by the non-root container during a Compose
+  upgrade under a private umask. Upgrade records and configuration stay private.
+
 - Pin the Prisma CLI dependency mysql2 to 3.25.0 for GHSA-f763-mv98-7rv9.
   The application continues to use PostgreSQL.
 
