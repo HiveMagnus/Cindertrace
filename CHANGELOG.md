@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-31
+
+- Update the API to Hono 4.13.26 and both services to HiveCommon 0.15.0.
+
 ## [0.15.0] - 2026-12-22
 
 - Keep public scripts readable by the non-root container during a Compose
