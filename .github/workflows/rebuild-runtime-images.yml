@@ -24,4 +24,4 @@ jobs:
     with:
       node-version: '26.15.1'
       images: >-
-        [{"name":"cindertrace","version":"0.15.0","file":"Dockerfile"}]
+        [{"name":"cindertrace","version":"0.15.1","file":"Dockerfile"}]
